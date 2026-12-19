@@ -2,9 +2,9 @@
 # Copyright 2026 XMOS LIMITED.
 # This Software is subject to the terms of the XMOS Public Licence: Version 1.
 """
-Convert monospaced BDF bitmap fonts to C for app_spotify_controller.
+Convert monospaced BDF bitmap fonts to C for app_spotify_remote.
 
-    python3 tools/bdf_to_c.py --output app_spotify_controller/src/fonts.c \\
+    python3 tools/bdf_to_c.py --output app_spotify_remote/src/fonts.c \\
         font_small=third_party/spleen/spleen-8x16.bdf \\
         font_large=third_party/spleen/spleen-12x24.bdf
 

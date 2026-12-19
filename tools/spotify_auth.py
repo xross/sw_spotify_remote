@@ -2,8 +2,8 @@
 # Copyright 2026 XMOS LIMITED.
 # This Software is subject to the terms of the XMOS Public Licence: Version 1.
 """
-Authorise the Spotify controller with your Spotify account and write
-app_spotify_controller/src/spotify_credentials.h.
+Authorise the Spotify remote with your Spotify account and write
+app_spotify_remote/src/spotify_credentials.h.
 
 This uses the Authorization Code flow with PKCE, so no client secret is
 needed. It opens the Spotify login page in a browser and receives the result
@@ -33,7 +33,7 @@ AUTHORIZE_URL = "https://accounts.spotify.com/authorize"
 TOKEN_URL = "https://accounts.spotify.com/api/token"
 SCOPES = "user-read-playback-state user-modify-playback-state user-read-currently-playing"
 DEFAULT_OUTPUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..",
-                              "app_spotify_controller", "src", "spotify_credentials.h")
+                              "app_spotify_remote", "src", "spotify_credentials.h")
 
 HEADER = """\
 // Written by tools/spotify_auth.py. NEVER commit this file: the refresh token

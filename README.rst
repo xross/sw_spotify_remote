@@ -1,13 +1,13 @@
 :orphan:
 
-###################################################
-sw_spotify_controller: Spotify playback controller
-###################################################
+#################################
+sw_spotify_remote: Spotify remote
+#################################
 
 :vendor: XMOS
 :version: 0.1.0
 :scope: Example
-:description: Spotify playback controller over WiFi for the XK-EVK-XU316
+:description: Spotify remote over WiFi for the XK-EVK-XU316
 :category: Networking
 :keywords: Spotify, WiFi, TLS, HTTPS, OAuth
 :hardware: XK-EVK-XU316
@@ -16,10 +16,10 @@ sw_spotify_controller: Spotify playback controller
 Summary
 *******
 
-A small Spotify controller running on an XCORE device. It connects to WiFi, talks to the
+A small Spotify remote running on an XCORE device. It connects to WiFi, talks to the
 `Spotify Web API <https://developer.spotify.com/documentation/web-api>`_ over TLS, shows what is
 playing, and controls playback from the buttons of the XK-EVK-XU316. Spotify keeps playing on
-whichever device is active (phone, computer, speaker); the controller is a remote control.
+whichever device is active (phone, computer, speaker); this is a remote control.
 
 ********
 Features
@@ -74,12 +74,12 @@ Quick start
    with the *Web API*, and add the Redirect URI ``http://127.0.0.1:8888/callback``. Note its
    Client ID.
 
-#. Authorise the controller. This opens Spotify's login page and writes
-   ``app_spotify_controller/src/spotify_credentials.h``::
+#. Authorise the remote. This opens Spotify's login page and writes
+   ``app_spotify_remote/src/spotify_credentials.h``::
 
      python3 tools/spotify_auth.py --client-id <client ID>
 
-#. Copy ``app_spotify_controller/src/wifi_credentials.h.example`` to ``wifi_credentials.h`` and
+#. Copy ``app_spotify_remote/src/wifi_credentials.h.example`` to ``wifi_credentials.h`` and
    fill in your network.
 
    **Never commit** ``wifi_credentials.h`` or ``spotify_credentials.h``: both are in
@@ -128,7 +128,7 @@ Quick start
 
 #. The WF200 firmware must be in the board's flash, as described in ``lib_wifi``. Then run::
 
-     xrun --xscope app_spotify_controller/bin/app_spotify_controller.xe
+     xrun --xscope app_spotify_remote/bin/app_spotify_remote.xe
 
 #. Start playing on any Spotify device, then use the buttons.
 

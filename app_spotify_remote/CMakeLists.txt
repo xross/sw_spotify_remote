@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 include($ENV{XMOS_CMAKE_PATH}/xcommon.cmake)
-project(app_spotify_controller)
+project(app_spotify_remote)
 
 set(APP_HW_TARGET           XK-EVK-XU316)
 
@@ -12,7 +12,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../deps.cmake)
 # Credentials are kept out of git
 foreach(credentials wifi_credentials.h spotify_credentials.h)
     if(NOT EXISTS ${CMAKE_CURRENT_LIST_DIR}/src/${credentials})
-        message(FATAL_ERROR "app_spotify_controller: src/${credentials} is missing. "
+        message(FATAL_ERROR "app_spotify_remote: src/${credentials} is missing. "
                             "See the README. It is ignored by git; never commit it.")
     endif()
 endforeach()

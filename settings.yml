@@ -1,7 +1,7 @@
 # This file relates to internal XMOS infrastructure and should be ignored by external users
 ---
-project: sw_spotify_controller
-title: 'sw_spotify_controller: Spotify playback controller'
+project: sw_spotify_remote
+title: 'sw_spotify_remote: Spotify remote'
 version: 0.1.0
 
 documentation:

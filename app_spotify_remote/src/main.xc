@@ -2,7 +2,7 @@
 // This Software is subject to the terms of the XMOS Public Licence: Version 1.
 
 /*
- * Spotify controller for the XK-EVK-XU316.
+ * Spotify remote for the XK-EVK-XU316.
  *
  * Tile 0: WiFi driver (lib_wifi), TLS client (lib_tls) and the buttons.
  * Tile 1: TCP/IP stack (lib_xtcp), WiFi connection, the Spotify client and

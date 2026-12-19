@@ -2,7 +2,7 @@
 // This Software is subject to the terms of the XMOS Public Licence: Version 1.
 
 /*
- * Spotify controller task.
+ * Spotify remote task.
  *
  * Gets an access token from the refresh token, then polls the currently
  * playing item every 5 s (every 0.5 s while confirming a play/pause

@@ -29,7 +29,7 @@ typedef interface display_if {
 /** Draw the now-playing screen on the SPI LCD. */
 void display(server interface display_if i_display, client spi_master_if spi, out port p_ctrl);
 
-/** The Spotify controller. */
+/** The Spotify remote. */
 void spotify_app(client tls_if i_tls, chanend c_buttons, client interface display_if i_display);
 
 /** Connect to WiFi, and reconnect when the connection is lost. */
