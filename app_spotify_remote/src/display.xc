@@ -62,6 +62,7 @@ void display(server interface display_if i_display, server interface wifi_signal
   unsigned t, last;         // last: timer value the progress was advanced to
   unsigned progress_rows_y0, progress_rows;
   int force_redraw = 0;
+  int art_drawing = 0;      // Report how long the redraw for new art takes
   int wifi_bars = -1;
   unsigned header_y0, header_rows;
 
@@ -102,6 +103,7 @@ void display(server interface display_if i_display, server interface wifi_signal
           dt :> d1;
           debug_printf("Art: decoded in %u ms\n", (d1 - d0) / XS1_TIMER_KHZ);
           force_redraw = 1;
+          art_drawing = 1;
         }
         break;
 
@@ -124,7 +126,14 @@ void display(server interface display_if i_display, server interface wifi_signal
     if (force_redraw || !same_text(now, shown) || now.art_seq != shown.art_seq) {
       force_redraw = 0;
       shown = now;
+      unsigned r0, r1;
+      tmr :> r0;
       draw_rows(spi, p_ctrl, lcd, shown, 0, lcd_spi_height(lcd));
+      if (art_drawing) {
+        tmr :> r1;
+        debug_printf("Art: drawn in %u ms\n", (r1 - r0) / XS1_TIMER_KHZ);
+        art_drawing = 0;
+      }
     } else {
       if (now.wifi_bars != shown.wifi_bars) {
         shown.wifi_bars = now.wifi_bars;

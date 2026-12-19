@@ -66,6 +66,16 @@ static unsigned screen_version;
  * requested state rather than the stale one.
  */
 static int requested_playing = -1;    // -1: no command waiting to be confirmed
+
+/* After next/previous, poll often until the track changes (or SKIP_MS) */
+#define SKIP_MS              (3000)
+#define POLL_MS              (5000)
+#define CONFIRM_POLL_MS      (500)
+#define END_POLL_MS          (300)     // After the end of a track, for the next one
+static int skip_pending;
+static unsigned skip_at_ms;
+static int press_pending;              // For timing: a skip button press
+static unsigned press_ms;
 static unsigned requested_at_ms;
 
 /*
@@ -273,7 +283,35 @@ int spotify_confirming(unsigned now_ms)
   if (requested_playing >= 0 && (int)(now_ms - requested_at_ms) >= CONFIRM_MS) {
     requested_playing = -1;   // Give up waiting; polls now set the state
   }
-  return requested_playing >= 0;
+  if (skip_pending && (int)(now_ms - skip_at_ms) >= SKIP_MS) {
+    skip_pending = 0;         // For example previous restarting the same track
+  }
+  return requested_playing >= 0 || skip_pending;
+}
+
+void spotify_skip_pressed(unsigned now_ms)
+{
+  press_pending = 1;
+  press_ms = now_ms;
+}
+
+unsigned spotify_poll_delay(unsigned now_ms)
+{
+  if (spotify_confirming(now_ms)) {
+    return CONFIRM_POLL_MS;
+  }
+  // Poll just after the track should end, to show the next one promptly
+  if (screen.playing && screen.title[0] != '\0' && screen.duration_ms > 0) {
+    const unsigned progress = progress_at(now_ms);
+    const unsigned left = screen.duration_ms - progress;
+    if (progress >= screen.duration_ms) {
+      return 1000;            // Should have ended: Spotify has not moved on yet
+    }
+    if (left + END_POLL_MS < POLL_MS) {
+      return left + END_POLL_MS;
+    }
+  }
+  return POLL_MS;
 }
 
 unsigned spotify_toggle_play(unsigned now_ms)
@@ -522,6 +560,15 @@ static void handle_now_playing(unsigned now_ms)
   format_time(dur, sizeof(dur), duration);
 
   if (strcmp(id, track_id) != 0) {
+    // Timing of track changes, for tuning
+    if (press_pending) {
+      debug_printf("Spotify: track changed %u ms after the button press\n", now_ms - press_ms);
+    } else if (track_id[0] != '\0' && screen.playing && screen.duration_ms > 0) {
+      const int late = (int)(now_ms - (screen_at_ms + screen.duration_ms - screen.progress_ms));
+      debug_printf("Spotify: next track seen %d ms after the end of the last\n", late);
+    }
+    press_pending = 0;
+    skip_pending = 0;
     strcpy(track_id, id);
     is_playing = playing;
     // One string per debug_printf(): lib_logging 3.4.0 overflows its 130-byte
@@ -596,7 +643,6 @@ unsigned spotify_art_request(uint8_t request[], unsigned max_len)
   const int n = snprintf((char *)request, max_len,
                          "GET %s HTTP/1.1\r\n"
                          "Host: %s\r\n"
-                         "Connection: close\r\n"
                          "\r\n",
                          path, host);
   return (n > 0 && (unsigned)n < max_len) ? (unsigned)n : 0;
@@ -676,8 +722,12 @@ int spotify_api_result(unsigned req, unsigned now_ms)
         requested_at_ms = now_ms;       // Allow time from when Spotify accepted it
       }
       break;
-    case SPOTIFY_REQ_NEXT:        debug_printf(">>> next\n"); break;
-    case SPOTIFY_REQ_PREVIOUS:    debug_printf(">>> previous\n"); break;
+    case SPOTIFY_REQ_NEXT:
+    case SPOTIFY_REQ_PREVIOUS:
+      debug_printf(">>> %s\n", req == SPOTIFY_REQ_NEXT ? "next" : "previous");
+      skip_pending = 1;
+      skip_at_ms = now_ms;
+      break;
     default: break;
   }
   return SPOTIFY_API_OK;

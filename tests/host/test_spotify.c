@@ -123,10 +123,42 @@ static void test_play_pause(void)
   CHECK(!spotify_confirming(t + 4200));
 }
 
+/* Polls come quickly after next/previous and just after a track ends */
+static void test_poll_delay(void)
+{
+  unsigned t = 0;
+  spotify_init();
+  // 124 s into a 430 s track
+  CHECK(api_response(SPOTIFY_REQ_NOW_PLAYING, t, 200, now_playing(1)) == SPOTIFY_API_OK);
+  CHECK(spotify_poll_delay(t) == 5000);
+  // 2 s before the end: poll 300 ms after it
+  CHECK(spotify_poll_delay(t + 304000) == 2300);
+  // Past the end with no new track yet: every second
+  CHECK(spotify_poll_delay(t + 307000) == 1000);
+
+  // Next: poll every 500 ms until the track changes, or for 3 s
+  t = 10000;
+  spotify_skip_pressed(t);
+  CHECK(api_response(SPOTIFY_REQ_NEXT, t + 200, 204, "") == SPOTIFY_API_OK);
+  CHECK(spotify_poll_delay(t + 300) == 500);
+  CHECK(spotify_poll_delay(t + 3300) == 5000);
+
+  spotify_skip_pressed(t + 4000);
+  CHECK(api_response(SPOTIFY_REQ_NEXT, t + 4200, 204, "") == SPOTIFY_API_OK);
+  CHECK(spotify_poll_delay(t + 4700) == 500);
+  // The new track ends the fast polling
+  CHECK(api_response(SPOTIFY_REQ_NOW_PLAYING, t + 5000, 200,
+                     "{\"is_playing\":true,\"progress_ms\":0,\"item\":{\"id\":\"t2\",\"name\":\"Next\","
+                     "\"duration_ms\":200000,\"artists\":[{\"name\":\"A\"}],\"album\":{\"name\":\"B\",\"images\":[]}}}")
+        == SPOTIFY_API_OK);
+  CHECK(spotify_poll_delay(t + 5000) == 5000);
+}
+
 int main(void)
 {
   test_http_response();
   test_play_pause();
+  test_poll_delay();
   printf("%s (%d failures)\n", fails ? "FAILED" : "all passed", fails);
   return fails != 0;
 }

@@ -74,6 +74,12 @@ int spotify_art_result(void);     // Non-zero if an image is ready for the displ
 const uint8_t *spotify_art_jpeg(unsigned *len, unsigned *seq);
 #endif
 
+/* A next/previous button press, for timing */
+void spotify_skip_pressed(unsigned now_ms);
+
+/* Milliseconds until the next poll of the item playing */
+unsigned spotify_poll_delay(unsigned now_ms);
+
 /* Non-zero while waiting for Spotify to report the state of the last
  * play/pause command: poll more often. */
 int spotify_confirming(unsigned now_ms);
