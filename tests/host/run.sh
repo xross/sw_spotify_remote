@@ -8,13 +8,21 @@ src=$here/../../app_spotify_remote/src
 out=${TMPDIR:-/tmp}/sw_spotify_remote_host_tests
 mkdir -p "$out"
 
-# Placeholder credentials, so the tests never use real ones
+# Placeholder credentials, so the tests never use real ones. spotify.c is
+# compiled from a copy next to them: an #include "..." looks first in the
+# directory of the source file, which can hold the real credentials.
 printf '#define SPOTIFY_CLIENT_ID "test-client"\n#define SPOTIFY_REFRESH_TOKEN "test-refresh-token"\n' \
     > "$out/spotify_credentials.h"
+cp "$src/spotify.c" "$out/spotify.c"
 
 cc -std=c99 -Wall -Wextra -Werror -I"$out" -I"$here/stubs" -I"$src" -I"$here/../../third_party/jsmn" \
-   -o "$out/test_spotify" "$here/test_spotify.c" "$src/http_response.c" "$src/spotify.c"
+   -o "$out/test_spotify" "$here/test_spotify.c" "$src/http_response.c" "$out/spotify.c" "$src/crc32.c"
 "$out/test_spotify"
+
+# The refresh token store, with the flash in an array
+cc -std=c99 -Wall -Wextra -Werror -I"$here/stubs" -I"$src" \
+   -o "$out/test_token_store" "$here/test_token_store.c" "$src/token_store.c" "$src/crc32.c"
+"$out/test_token_store"
 
 # Render the screen layouts as PPM images in $out, checking that redrawing
 # only the progress rows matches a full redraw

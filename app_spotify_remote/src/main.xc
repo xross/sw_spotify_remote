@@ -4,7 +4,8 @@
 /*
  * Spotify remote for the XK-EVK-XU316.
  *
- * Tile 0: WiFi driver (lib_wifi), TLS client (lib_tls) and the buttons.
+ * Tile 0: WiFi driver (lib_wifi), TLS client (lib_tls), the buttons and the
+ *         refresh token store in flash.
  * Tile 1: TCP/IP stack (lib_xtcp), WiFi connection, the Spotify client and
  *         the display (lib_lcd).
  */
@@ -61,15 +62,17 @@ int main(void)
   interface spi_master_if i_spi[1];
   interface display_if i_display;
   interface wifi_signal_if i_signal;
+  interface token_store_if i_store;
 
   par {
     on tile[0]: wifi_wf200(i_cfg, 1, i_rx, i_tx, 1, i_wifi, 1, wifi_ports, flash_ports);
     on tile[0]: tls_client(i_tls, 1, i_xtcp[0], ca_certs, sizeof(ca_certs));
     on tile[0]: buttons(p_buttons, c_buttons);
+    on tile[0]: token_store(i_store);
 
     on tile[1]: xtcp_lwip(i_xtcp, 1, null, i_cfg[0], i_rx, i_tx[0], ipconfig);
     on tile[1]: wifi_app(i_wifi[0], i_signal);
-    on tile[1]: spotify_app(i_tls[0], c_buttons, i_display);
+    on tile[1]: spotify_app(i_tls[0], c_buttons, i_display, i_store);
     on tile[1]: display(i_display, i_signal, i_spi[0], p_lcd_ctrl);
     on tile[1]: spi_master(i_spi, 1, p_lcd_sclk, p_lcd_mosi, null, p_lcd_ss, 1, lcd_spi_clk);
   }

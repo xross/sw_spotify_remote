@@ -8,6 +8,7 @@
 #define JSMN_STATIC
 #include "jsmn.h"
 
+#include "crc32.h"
 #include "http_response.h"
 #include "screen.h"
 #include "spotify.h"
@@ -30,7 +31,9 @@
 #define URL_MAX              (160)
 #define CONFIRM_MS           (3000)    // Time for Spotify to report a play/pause command
 
+static const char credentials_token[] = SPOTIFY_REFRESH_TOKEN;
 static char refresh_token[TOKEN_MAX] = SPOTIFY_REFRESH_TOKEN;
+static int refresh_token_changed;
 static char access_token[TOKEN_MAX];
 static unsigned access_expiry_s;
 static int have_access_token;
@@ -421,6 +424,34 @@ static void api_error(const char *js, unsigned len, char *message, char *reason)
   }
 }
 
+unsigned spotify_token_origin(void)
+{
+  return crc32_update(0, (const uint8_t *)credentials_token, strlen(credentials_token));
+}
+
+void spotify_set_refresh_token(const char token[])
+{
+  strncpy(refresh_token, token, sizeof(refresh_token) - 1);
+  refresh_token[sizeof(refresh_token) - 1] = '\0';
+}
+
+unsigned spotify_get_refresh_token(char token[], unsigned max)
+{
+  const unsigned len = strlen(refresh_token);
+  if (len + 1 > max) {
+    return 0;
+  }
+  memcpy(token, refresh_token, len + 1);
+  return len;
+}
+
+int spotify_refresh_token_changed(void)
+{
+  const int changed = refresh_token_changed;
+  refresh_token_changed = 0;
+  return changed;
+}
+
 int spotify_token_result(unsigned now_s)
 {
   const http_response_t *r = &response[SPOTIFY_RESP_TOKEN];
@@ -442,6 +473,13 @@ int spotify_token_result(unsigned now_s)
       debug_printf("Spotify: check SPOTIFY_CLIENT_ID in spotify_credentials.h\n");
       return SPOTIFY_TOKEN_BAD_CLIENT;
     }
+    if (strcmp(refresh_token, credentials_token) != 0) {
+      // A stored token was refused: try the one in spotify_credentials.h
+      strcpy(refresh_token, credentials_token);
+      refresh_token_changed = 1;
+      debug_printf("Spotify: trying the refresh token in spotify_credentials.h\n");
+      return SPOTIFY_TOKEN_RETRY;
+    }
     debug_printf("Spotify: authorise again with tools/spotify_auth.py\n");
     return SPOTIFY_TOKEN_REAUTH;
   }
@@ -460,7 +498,8 @@ int spotify_token_result(unsigned now_s)
   json_string(js, json, json_get(js, json, n, 0, "refresh_token"), new_refresh, sizeof(new_refresh));
   if (new_refresh[0] != '\0' && strcmp(new_refresh, refresh_token) != 0) {
     strcpy(refresh_token, new_refresh);
-    debug_printf("Spotify: refresh token replaced (kept in RAM only)\n");
+    refresh_token_changed = 1;
+    debug_printf("Spotify: refresh token replaced\n");
   }
   debug_printf("Spotify: access token valid for %d s\n", (int)expires_in);
   return SPOTIFY_TOKEN_OK;

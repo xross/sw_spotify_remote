@@ -9,6 +9,9 @@
  * after the current track should end) on a kept-alive connection to the Web
  * API, and sends play/pause/next/previous commands from the buttons. When
  * the album art changes, it downloads the image for the display.
+ *
+ * The refresh token is kept in flash by token_store(): it is loaded when the
+ * network is ready, and saved after each change.
  */
 
 #include <xs1.h>
@@ -17,6 +20,7 @@
 #include "tls.h"
 #include "spotify.h"
 #include "spotify_app.h"
+#include "token_store.h"
 
 #define DEBUG_UNIT APP
 #include "debug_print.h"
@@ -38,7 +42,40 @@ typedef enum {
 
 static uint8_t request[REQUEST_MAX];
 
-void spotify_app(client tls_if i_tls, chanend c_buttons, client interface display_if i_display)
+/* Use the refresh token in flash, if there is one for the credentials in
+ * spotify_credentials.h. Returns non-zero if the token in use is not in
+ * flash, so must be saved. */
+static int load_refresh_token(client interface token_store_if i_store)
+{
+  char token[TOKEN_STORE_MAX_LEN + 1];
+  const int len = i_store.load(spotify_token_origin(), token, sizeof(token));
+  if (len > 0) {
+    spotify_set_refresh_token(token);
+    debug_printf("Spotify: refresh token from flash\n");
+    return 0;
+  }
+  if (len == TOKEN_STORE_ERROR) {
+    debug_printf("Spotify: cannot read the token store in flash\n");
+  } else if (len == TOKEN_STORE_OTHER) {
+    debug_printf("Spotify: refresh token from spotify_credentials.h (new credentials)\n");
+  } else {
+    debug_printf("Spotify: refresh token from spotify_credentials.h\n");
+  }
+  return 1;
+}
+
+static void save_refresh_token(client interface token_store_if i_store)
+{
+  char token[TOKEN_STORE_MAX_LEN + 1];
+  const unsigned len = spotify_get_refresh_token(token, sizeof(token));
+  if (len == 0 || len > TOKEN_STORE_MAX_LEN ||
+      i_store.save(spotify_token_origin(), token, len) != 0) {
+    debug_printf("Spotify: cannot save the refresh token to flash\n");
+  }
+}
+
+void spotify_app(client tls_if i_tls, chanend c_buttons, client interface display_if i_display,
+                 client interface token_store_if i_store)
 {
   timer tmr;
   unsigned tick_time;
@@ -47,6 +84,7 @@ void spotify_app(client tls_if i_tls, chanend c_buttons, client interface displa
   int32_t token_conn = -1;
   conn_state_t token_state = CONN_DOWN;
   int token_failed = 0;          // Refresh token no longer valid: stop
+  int token_to_save = 0;         // The refresh token in use is not in flash
   unsigned token_retry_ms = 0;
 
   int32_t api_conn = -1;
@@ -103,6 +141,7 @@ void spotify_app(client tls_if i_tls, chanend c_buttons, client interface displa
           i_tls.get_status(status);
           if (status.network_up && status.time_set) {
             ready = 1;
+            token_to_save = load_refresh_token(i_store);
             spotify_set_status("Connecting to Spotify");
             debug_printf("Spotify: network ready\n");
           }
@@ -207,7 +246,13 @@ void spotify_app(client tls_if i_tls, chanend c_buttons, client interface displa
               token_conn = -1;
               token_state = CONN_DOWN;
               const int r = (result == HTTP_COMPLETE_RESPONSE) ? spotify_token_result(now_ms / 1000) : SPOTIFY_TOKEN_RETRY;
-              if (r == SPOTIFY_TOKEN_RETRY) {
+              if (r == SPOTIFY_TOKEN_OK) {
+                const int changed = spotify_refresh_token_changed();
+                if (changed || token_to_save) {
+                  token_to_save = 0;
+                  save_refresh_token(i_store);
+                }
+              } else if (r == SPOTIFY_TOKEN_RETRY) {
                 token_retry_ms = now_ms + RETRY_MS;
               } else if (r == SPOTIFY_TOKEN_BAD_CLIENT) {
                 token_failed = 1;

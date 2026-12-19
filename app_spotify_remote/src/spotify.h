@@ -48,6 +48,19 @@ void spotify_clear_token(void);
 unsigned spotify_token_request(uint8_t request[], unsigned max_len);
 int spotify_token_result(unsigned now_s);
 
+/* Refresh token. The origin is the CRC-32 of the token in
+ * spotify_credentials.h: a stored token is used only if it has the same
+ * origin. If Spotify refuses a stored token, spotify_token_result() changes
+ * to the token in spotify_credentials.h and returns SPOTIFY_TOKEN_RETRY. */
+unsigned spotify_token_origin(void);
+void spotify_set_refresh_token(const char token[]);
+/* Copies the token in use to token[] with its NUL; returns its length, or
+ * 0 if max is too small. */
+unsigned spotify_get_refresh_token(char token[], unsigned max);
+/* Non-zero, once, after the token in use changed: Spotify replaced it, or
+ * the token in spotify_credentials.h replaced a refused stored token. */
+int spotify_refresh_token_changed(void);
+
 /* API. Times are in milliseconds from any starting point. */
 unsigned spotify_api_request(unsigned req, uint8_t request[], unsigned max_len);
 int spotify_api_result(unsigned req, unsigned now_ms);

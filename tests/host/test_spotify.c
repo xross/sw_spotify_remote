@@ -1,7 +1,8 @@
 // Copyright 2026 XMOS LIMITED.
 // This Software is subject to the terms of the XMOS Public Licence: Version 1.
 
-/* Host tests for http_response.c and the play/pause logic of spotify.c.
+/* Host tests for http_response.c, the play/pause logic and the refresh
+ * token handling of spotify.c.
  * Build and run with tests/host/run.sh. */
 
 #include <stdio.h>
@@ -61,6 +62,45 @@ static int api_response(unsigned req, unsigned now_ms, int status, const char *j
   spotify_response_start(SPOTIFY_RESP_API);
   CHECK(spotify_response_feed(SPOTIFY_RESP_API, (const uint8_t *)response, strlen(response)) == HTTP_COMPLETE);
   return spotify_api_result(req, now_ms);
+}
+
+/* Give the token parser a complete response */
+static int token_response(int status, const char *json)
+{
+  char response[1024];
+  snprintf(response, sizeof response, "HTTP/1.1 %d X\r\nContent-Length: %u\r\n\r\n%s",
+           status, (unsigned)strlen(json), json);
+  spotify_response_start(SPOTIFY_RESP_TOKEN);
+  CHECK(spotify_response_feed(SPOTIFY_RESP_TOKEN, (const uint8_t *)response, strlen(response)) == HTTP_COMPLETE);
+  return spotify_token_result(100);
+}
+
+/* A stored token, a token replaced by Spotify, and a refused stored token */
+static void test_refresh_token(void)
+{
+  char t[32];
+  spotify_init();
+  // CRC-32 of "test-refresh-token", the token in the test spotify_credentials.h
+  CHECK(spotify_token_origin() == 0xac514cfbu);
+  CHECK(spotify_get_refresh_token(t, sizeof t) == 18 && strcmp(t, "test-refresh-token") == 0);
+  CHECK(spotify_get_refresh_token(t, 18) == 0);
+
+  spotify_set_refresh_token("stored-token");
+  CHECK(token_response(200, "{\"access_token\":\"a\",\"expires_in\":3600}") == SPOTIFY_TOKEN_OK);
+  CHECK(!spotify_refresh_token_changed());
+  CHECK(spotify_get_refresh_token(t, sizeof t) == 12 && strcmp(t, "stored-token") == 0);
+
+  CHECK(token_response(200, "{\"access_token\":\"a\",\"expires_in\":3600,\"refresh_token\":\"rotated\"}")
+        == SPOTIFY_TOKEN_OK);
+  CHECK(spotify_refresh_token_changed());
+  CHECK(!spotify_refresh_token_changed());
+  CHECK(spotify_get_refresh_token(t, sizeof t) == 7 && strcmp(t, "rotated") == 0);
+
+  // Refused: the token in spotify_credentials.h is tried once
+  CHECK(token_response(400, "{\"error\":\"invalid_grant\"}") == SPOTIFY_TOKEN_RETRY);
+  CHECK(spotify_refresh_token_changed());
+  CHECK(strcmp((spotify_get_refresh_token(t, sizeof t), t), "test-refresh-token") == 0);
+  CHECK(token_response(400, "{\"error\":\"invalid_grant\"}") == SPOTIFY_TOKEN_REAUTH);
 }
 
 static const char *now_playing(int playing)
@@ -159,6 +199,7 @@ int main(void)
   test_http_response();
   test_play_pause();
   test_poll_delay();
+  test_refresh_token();
   printf("%s (%d failures)\n", fails ? "FAILED" : "all passed", fails);
   return fails != 0;
 }

@@ -38,8 +38,23 @@ typedef interface wifi_signal_if {
 void display(server interface display_if i_display, server interface wifi_signal_if i_signal,
              client spi_master_if spi, out port p_ctrl);
 
+/** The refresh token in flash, from spotify_app() to token_store(). */
+typedef interface token_store_if {
+  /** Copy the stored token for the credentials with this origin to token[]
+   *  (NUL-terminated). Returns its length, or a TOKEN_STORE_ result
+   *  (token_store.h). */
+  int load(unsigned origin, char token[n], unsigned n);
+  /** Store a token of len bytes. Returns 0 on success. */
+  int save(unsigned origin, const char token[len], unsigned len);
+} token_store_if;
+
+/** Keep the refresh token in flash. Runs on the tile of wifi_wf200(), which
+ *  shares the flash with it. */
+void token_store(server interface token_store_if i_store);
+
 /** The Spotify remote. */
-void spotify_app(client tls_if i_tls, chanend c_buttons, client interface display_if i_display);
+void spotify_app(client tls_if i_tls, chanend c_buttons, client interface display_if i_display,
+                 client interface token_store_if i_store);
 
 /** Connect to WiFi, and reconnect when the connection is lost. */
 void wifi_app(client wifi_ctrl_if i_wifi, client interface wifi_signal_if i_signal);

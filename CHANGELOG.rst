@@ -16,6 +16,10 @@ sw_spotify_remote change log
   * ADDED: WiFi signal strength indicator on the display
   * ADDED: README screenshot, made by tools/make_screenshot.py from the host
     renders of the screen
+  * ADDED: The refresh token is kept in flash (token_store() on tile 0), so a
+    token that Spotify replaces is still used after a reset. A refused stored
+    token falls back to the one in spotify_credentials.h
+  * ADDED: README: write the remote to flash to run it with no host
   * CHANGED: Show a new track sooner: poll every 0.5 s after next/previous
     until the track changes, and just after a track should end; reuse the
     image server connection for album art

@@ -38,14 +38,15 @@ Features
 * Button 0: play/pause. Button 1: next track; hold for 1 s: previous track
 * OAuth Authorization Code with PKCE: no client secret on the device, only a refresh token
 * Handles token expiry and rotation, 401, 429 (``Retry-After``) and dropped connections
+* Runs from flash with no host. The refresh token is kept in flash, so a token that Spotify
+  replaces is still used after a reset
 
 ************
 Known issues
 ************
 
-* The refresh token is kept in RAM only. If Spotify rotates it, the device uses the new one until
-  it is reset, then falls back to the one it was built with; run ``tools/spotify_auth.py`` again
-  if that one has been revoked.
+* If Spotify refuses the refresh token in flash, the device tries the one it was built with. If
+  Spotify refuses that one too, run ``tools/spotify_auth.py`` again.
 * Spotify Premium is needed for the playback control endpoints.
 * Album art must be a baseline JPEG of at most 80 KB; Spotify's 300 x 300 images are.
 
@@ -146,18 +147,43 @@ Quick start
      cmake -G "Unix Makefiles" -B build
      xmake -C build
 
-#. The WF200 firmware must be in the board's flash, as described in ``lib_wifi``. Then run::
+#. Write the application and the WF200 firmware to the flash, with the tool of ``lib_wifi``. The
+   board then runs the remote each time it starts, with no host::
+
+     python3 ../lib_wifi/tools/wf200_flash_image.py --xe app_spotify_remote/bin/app_spotify_remote.xe
+
+   To run a new build without writing the flash, with the firmware already in the flash, and to
+   see the log::
 
      xrun --xscope app_spotify_remote/bin/app_spotify_remote.xe
 
 #. Start playing on any Spotify device, then use the buttons.
 
+**********************
+Refresh token in flash
+**********************
+
+Spotify can replace the refresh token when the device gets an access token. The old token then
+stops working. The device keeps the token in use in the flash data partition, at offset
+``0x80000``, after the WF200 firmware. ``token_store()`` runs on tile 0, which has the flash, and
+shares it with ``wifi_wf200()`` through ``wifi_wf200_flash_read()`` and
+``wifi_wf200_flash_write_sector()`` of ``lib_wifi``.
+
+* Two flash sectors hold a record each, with a sequence number and a CRC-32. A save writes the
+  older sector, so a power loss during a save keeps the previous token.
+* Each record holds the CRC-32 of the refresh token in ``spotify_credentials.h`` when it was
+  saved. After a build with new credentials, the device uses the new token, not the one in
+  flash.
+* The device saves the token when Spotify replaces it, and once after the first access token
+  with new credentials. A save does not write the flash if the record already holds the token.
+
 *******
 Testing
 *******
 
-``tests/host/run.sh`` builds and runs host tests of the HTTP parser and the play/pause logic with
-the system C compiler, and renders the screen layouts as PPM images.
+``tests/host/run.sh`` builds and runs host tests of the HTTP parser, the play/pause and refresh
+token logic, and the token store (with the flash in an array), with the system C compiler. It
+also renders the screen layouts as PPM images.
 
 *******
 Support
