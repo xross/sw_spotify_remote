@@ -204,7 +204,7 @@ static void draw_play_state(const band_t *b, int x, int y, int playing)
     const int rows = ICON_SIZE - 2, length = ICON_SIZE - 4;
     for (int r = 0; r < rows; r++) {
       const int d = 2 * r - (rows - 1);               // Distance from the middle row, doubled
-      const int len = length - ((d < 0 ? -d : d) * length) / (2 * rows);
+      const int len = length - ((d < 0 ? -d : d) * length) / rows;   // Tapers to a point
       fill(b, x + 3, y + 1 + r, len, 1, COLOUR_ACCENT);
     }
   } else {
