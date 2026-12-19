@@ -21,6 +21,12 @@ A small Spotify remote running on an XCORE device. It connects to WiFi, talks to
 playing, and controls playback from the buttons of the XK-EVK-XU316. Spotify keeps playing on
 whichever device is active (phone, computer, speaker); this is a remote control.
 
+.. figure:: doc/images/now_playing.png
+   :alt: The now-playing screen on a 320 x 240 ILI9341 and a 240 x 240 ST7789 display
+
+   The now-playing screen on a 320 x 240 and a 240 x 240 display (a render of the
+   application's screen layout with a made-up track; ``tools/make_screenshot.py``)
+
 ********
 Features
 ********

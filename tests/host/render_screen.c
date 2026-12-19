@@ -70,6 +70,12 @@ int main(int argc, char *argv[])
     .album = "Some Enormous Deluxe Anniversary Edition Box Set", .playing = 0,
     .progress_ms = 61000, .duration_ms = 3725000, .wifi_bars = 1,
   };
+  // For the README screenshot (tools/make_screenshot.py): a made-up track
+  screen_state_t readme = {
+    .title = "Signals From Tile One", .artist = "The Ring Oscillators",
+    .album = "Entropy Pool", .playing = 1, .progress_ms = 84000, .duration_ms = 231000,
+    .art_seq = 1, .wifi_bars = 3,
+  };
   screen_state_t status = { .status = "No active device. Start playing on a phone or computer.",
                             .wifi_bars = -1 };
 
@@ -78,6 +84,7 @@ int main(int argc, char *argv[])
     fails += render(dir, "playing", &playing, w, h);
     fails += render(dir, "paused_long", &paused_long, w, h);
     fails += render(dir, "status", &status, w, h);
+    fails += render(dir, "readme", &readme, w, h);
   }
   return fails != 0;
 }

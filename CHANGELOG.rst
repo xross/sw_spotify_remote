@@ -14,6 +14,8 @@ sw_spotify_remote change log
   * ADDED: Album art on the display, downloaded from Spotify's image server and
     decoded with lib_jpeg
   * ADDED: WiFi signal strength indicator on the display
+  * ADDED: README screenshot, made by tools/make_screenshot.py from the host
+    renders of the screen
   * CHANGED: Show a new track sooner: poll every 0.5 s after next/previous
     until the track changes, and just after a track should end; reuse the
     image server connection for album art
