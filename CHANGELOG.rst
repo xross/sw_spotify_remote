@@ -28,7 +28,7 @@ sw_spotify_remote change log
 
     - lib_logging: Added dependency 3.4.0
 
-    - lib_jpeg: Added dependency (xross, b515df3)
+    - lib_jpeg: Added dependency (f9d7629)
 
     - lib_lcd: Added dependency (xross, feature/spi_lcd)
 

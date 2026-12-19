@@ -5,6 +5,6 @@ set(APP_DEPENDENT_MODULES   "xross/lib_tls(develop)"
                             "xross/lib_wifi(feature/wf200_xk_evk_xu316)"
                             "xross/lib_xtcp(fix/tcp-client-socket-arg)"
                             "xross/lib_lcd(feature/spi_lcd)"
-                            "xross/lib_jpeg(b515df327d287e3444e8d3cc01642d65d90691ae)"
+                            "xmos/lib_jpeg(f9d762928353ea9fc1c053f8d74d3c81e03b7740)"
                             "lib_logging(3.4.0)"
                             "lib_xassert(4.3.2)")

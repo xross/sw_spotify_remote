@@ -56,7 +56,7 @@ Required libraries (dependencies)
 
 * `lib_lcd <https://www.github.com/xross/lib_lcd>`_ (``feature/spi_lcd`` branch) and
   `lib_spi <https://www.github.com/xmos/lib_spi>`_
-* `lib_jpeg <https://www.github.com/xmos/lib_jpeg>`_ (decoder from the ``xross`` fork)
+* `lib_jpeg <https://www.github.com/xmos/lib_jpeg>`_
 * `lib_tls <https://www.github.com/xross/lib_tls>`_
 * `lib_mbedtls <https://www.github.com/xross/lib_mbedtls>`_
 * `lib_wifi <https://www.github.com/xross/lib_wifi>`_
