@@ -9,13 +9,20 @@ sw_spotify_controller change log
     buttons, over WiFi and TLS
   * ADDED: tools/spotify_auth.py: authorises the controller (OAuth PKCE) and
     writes spotify_credentials.h
-  * ADDED: Host tests of the HTTP parser and play/pause logic (tests/host)
+  * ADDED: Now-playing screen on an SPI LCD (ILI9341 or ST7789) with lib_lcd,
+    using Spleen fonts (tools/bdf_to_c.py)
+  * ADDED: Host tests of the HTTP parser and play/pause logic, and renders of
+    the screen layouts (tests/host)
 
   * Changes to dependencies:
 
     - jsmn: Added dependency 1.1.0 (submodule)
 
+    - Spleen: Added dependency 2.3.0 (submodule)
+
     - lib_logging: Added dependency 3.4.0
+
+    - lib_lcd: Added dependency (xross, feature/spi_lcd)
 
     - lib_mbedtls: Added dependency (xross, main)
 

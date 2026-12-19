@@ -5,6 +5,8 @@
 
 #include "tls.h"
 #include "wifi.h"
+#include <spi.h>
+#include "screen.h"
 
 /* Response states, the same values as in http_response.h */
 #define HTTP_INCOMPLETE_RESPONSE  (0)
@@ -19,8 +21,16 @@
  *  and holding button 1 for a second is previous. */
 void buttons(in port p_buttons, chanend c_buttons);
 
+/** Updates of the now-playing screen, from spotify_app() to display(). */
+typedef interface display_if {
+  void update(screen_state_t state);
+} display_if;
+
+/** Draw the now-playing screen on the SPI LCD. */
+void display(server interface display_if i_display, client spi_master_if spi, out port p_ctrl);
+
 /** The Spotify controller. */
-void spotify_app(client tls_if i_tls, chanend c_buttons);
+void spotify_app(client tls_if i_tls, chanend c_buttons, client interface display_if i_display);
 
 /** Connect to WiFi, and reconnect when the connection is lost. */
 void wifi_app(client wifi_ctrl_if i_wifi);

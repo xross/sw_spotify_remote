@@ -38,7 +38,7 @@ typedef enum {
 
 static uint8_t request[REQUEST_MAX];
 
-void spotify_app(client tls_if i_tls, chanend c_buttons)
+void spotify_app(client tls_if i_tls, chanend c_buttons, client interface display_if i_display)
 {
   timer tmr;
   unsigned tick_time;
@@ -60,10 +60,22 @@ void spotify_app(client tls_if i_tls, chanend c_buttons)
   int ready = 0;                 // Network up and time known
   uint8_t data[RECV_CHUNK];
 
+  unsigned shown_version = 0;    // Screen state version sent to the display
+
   spotify_init();
+  spotify_set_status("Connecting to WiFi");
   tmr :> tick_time;
 
   while (1) {
+    // Show changes on the display
+    const unsigned version = spotify_screen_version();
+    if (version != shown_version) {
+      screen_state_t state;
+      spotify_get_screen(state, now_ms);
+      i_display.update(state);
+      shown_version = version;
+    }
+
     select {
       // Tick
       case tmr when timerafter(tick_time + TICK_MS * XS1_TIMER_KHZ) :> tick_time:
@@ -73,6 +85,7 @@ void spotify_app(client tls_if i_tls, chanend c_buttons)
           i_tls.get_status(status);
           if (status.network_up && status.time_set) {
             ready = 1;
+            spotify_set_status("Connecting to Spotify");
             debug_printf("Spotify: network ready\n");
           }
         }
@@ -143,8 +156,12 @@ void spotify_app(client tls_if i_tls, chanend c_buttons)
               const int r = (result == HTTP_COMPLETE_RESPONSE) ? spotify_token_result(now_ms / 1000) : SPOTIFY_TOKEN_RETRY;
               if (r == SPOTIFY_TOKEN_RETRY) {
                 token_retry_ms = now_ms + RETRY_MS;
+              } else if (r == SPOTIFY_TOKEN_BAD_CLIENT) {
+                token_failed = 1;
+                spotify_set_status("Check the client ID");
               } else if (r != SPOTIFY_TOKEN_OK) {
                 token_failed = 1;
+                spotify_set_status("Authorise again: spotify_auth.py");
               }
             } else {
               const int req = api_request;

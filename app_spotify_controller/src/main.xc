@@ -5,7 +5,8 @@
  * Spotify controller for the XK-EVK-XU316.
  *
  * Tile 0: WiFi driver (lib_wifi), TLS client (lib_tls) and the buttons.
- * Tile 1: TCP/IP stack (lib_xtcp), WiFi connection and the Spotify client.
+ * Tile 1: TCP/IP stack (lib_xtcp), WiFi connection, the Spotify client and
+ *         the display (lib_lcd).
  */
 
 #include <xs1.h>
@@ -33,6 +34,13 @@ fl_QSPIPorts flash_ports = {
 
 on tile[0]: in port p_buttons = PORT_BUTTONS;
 
+// SPI LCD on J10 (tile 1): see the README for the wiring
+on tile[1]: out buffered port:32 p_lcd_sclk = XS1_PORT_1M;   // X1D36, J10 pin 2
+on tile[1]: out buffered port:32 p_lcd_mosi = XS1_PORT_1O;   // X1D38, J10 pin 15
+on tile[1]: out port p_lcd_ss = XS1_PORT_4A;                 // Bit 0: CS, X1D02, J10 pin 3
+on tile[1]: out port p_lcd_ctrl = XS1_PORT_4B;               // Bit 0: D/C, X1D04, J10 pin 6; bit 1: reset, X1D05, J10 pin 7
+on tile[1]: clock lcd_spi_clk = XS1_CLKBLK_1;
+
 static xtcp_ipconfig_t ipconfig = {{0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}};  // DHCP
 
 void xtcp_configure_mac(unsigned netif_id, uint8_t mac_address[MACADDR_NUM_BYTES]) {
@@ -50,6 +58,8 @@ int main(void)
   xtcp_if i_xtcp[1];
   tls_if i_tls[1];
   chan c_buttons;
+  interface spi_master_if i_spi[1];
+  interface display_if i_display;
 
   par {
     on tile[0]: wifi_wf200(i_cfg, 1, i_rx, i_tx, 1, i_wifi, 1, wifi_ports, flash_ports);
@@ -58,7 +68,9 @@ int main(void)
 
     on tile[1]: xtcp_lwip(i_xtcp, 1, null, i_cfg[0], i_rx, i_tx[0], ipconfig);
     on tile[1]: wifi_app(i_wifi[0]);
-    on tile[1]: spotify_app(i_tls[0], c_buttons);
+    on tile[1]: spotify_app(i_tls[0], c_buttons, i_display);
+    on tile[1]: display(i_display, i_spi[0], p_lcd_ctrl);
+    on tile[1]: spi_master(i_spi, 1, p_lcd_sclk, p_lcd_mosi, null, p_lcd_ss, 1, lcd_spi_clk);
   }
   return 0;
 }

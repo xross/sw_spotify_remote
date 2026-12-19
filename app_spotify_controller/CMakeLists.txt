@@ -17,6 +17,12 @@ foreach(credentials wifi_credentials.h spotify_credentials.h)
     endif()
 endforeach()
 
+# SPOTIFY_DISPLAY selects the SPI LCD: ILI9341 (240 x 320, used in landscape)
+# or ST7789 (240 x 240)
+if(NOT DEFINED SPOTIFY_DISPLAY)
+    set(SPOTIFY_DISPLAY ILI9341)
+endif()
+
 set(APP_INCLUDES            src
                             ../third_party/jsmn)
 
@@ -24,6 +30,8 @@ set(APP_COMPILER_FLAGS      -O2
                             -g
                             -report
                             -lquadflash
+                            -DSPOTIFY_DISPLAY_${SPOTIFY_DISPLAY}=1
+                            -DDISPLAY_SPI_KHZ=50000
                             -DDEBUG_PRINT_ENABLE_APP=1
                             -DDEBUG_PRINT_ENABLE_LIB_TLS=1
                             -DDEBUG_PRINT_ENABLE_LIB_WIFI=1

@@ -1,3 +1,6 @@
 [submodule "third_party/jsmn"]
 	path = third_party/jsmn
 	url = https://github.com/zserge/jsmn.git
+[submodule "third_party/spleen"]
+	path = third_party/spleen
+	url = https://github.com/fcambus/spleen.git

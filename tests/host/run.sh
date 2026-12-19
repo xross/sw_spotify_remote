@@ -15,3 +15,9 @@ printf '#define SPOTIFY_CLIENT_ID "test-client"\n#define SPOTIFY_REFRESH_TOKEN "
 cc -std=c99 -Wall -Wextra -Werror -I"$out" -I"$here/stubs" -I"$src" -I"$here/../../third_party/jsmn" \
    -o "$out/test_spotify" "$here/test_spotify.c" "$src/http_response.c" "$src/spotify.c"
 "$out/test_spotify"
+
+# Render the screen layouts as PPM images in $out, checking that redrawing
+# only the progress rows matches a full redraw
+cc -std=c99 -Wall -Wextra -Werror -I"$here/stubs" -I"$src" \
+   -o "$out/render_screen" "$here/render_screen.c" "$src/screen.c" "$src/fonts.c"
+"$out/render_screen" "$out"

@@ -25,8 +25,8 @@ whichever device is active (phone, computer, speaker); the controller is a remot
 Features
 ********
 
-* Shows the track or episode playing, artist, album, position and album art URL, polled every
-  5 s on a kept-alive HTTPS connection
+* Shows the track or episode playing, artist, album, play state and progress on an SPI LCD
+  (ILI9341 240 x 320, or ST7789 240 x 240), polled every 5 s on a kept-alive HTTPS connection
 * Button 0: play/pause. Button 1: next track; hold for 1 s: previous track
 * OAuth Authorization Code with PKCE: no client secret on the device, only a refresh token
 * Handles token expiry and rotation, 401, 429 (``Retry-After``) and dropped connections
@@ -39,7 +39,7 @@ Known issues
   it is reset, then falls back to the one it was built with; run ``tools/spotify_auth.py`` again
   if that one has been revoked.
 * Spotify Premium is needed for the playback control endpoints.
-* No display yet: the output is printed over xSCOPE.
+* No album art on the display yet; its URL is printed over xSCOPE.
 
 ****************
 Required tools
@@ -52,6 +52,8 @@ Required tools
 Required libraries (dependencies)
 *********************************
 
+* `lib_lcd <https://www.github.com/xross/lib_lcd>`_ (``feature/spi_lcd`` branch) and
+  `lib_spi <https://www.github.com/xmos/lib_spi>`_
 * `lib_tls <https://www.github.com/xross/lib_tls>`_
 * `lib_mbedtls <https://www.github.com/xross/lib_mbedtls>`_
 * `lib_wifi <https://www.github.com/xross/lib_wifi>`_
@@ -59,6 +61,8 @@ Required libraries (dependencies)
 * `lib_logging <https://www.github.com/xmos/lib_logging>`_
 * `lib_xassert <https://www.github.com/xmos/lib_xassert>`_
 * `jsmn <https://github.com/zserge/jsmn>`_ (submodule in ``third_party/jsmn``)
+* `Spleen <https://github.com/fcambus/spleen>`_ fonts (submodule in ``third_party/spleen``,
+  converted to ``src/fonts.c`` by ``tools/bdf_to_c.py``)
 
 ***********
 Quick start
@@ -81,7 +85,43 @@ Quick start
    **Never commit** ``wifi_credentials.h`` or ``spotify_credentials.h``: both are in
    ``.gitignore``.
 
-#. Build::
+#. Wire the LCD to header J10 (tile 1, 3.3 V), and solder pins to J10 if it has none:
+
+   .. list-table::
+      :header-rows: 1
+
+      * - J10 pin
+        - xcore pin
+        - LCD
+      * - 1
+        - 3V3
+        - VCC
+      * - 2
+        - X1D36 (port 1M)
+        - SCK
+      * - 3
+        - X1D02 (port 4A bit 0)
+        - CS
+      * - 4
+        - GND
+        - GND
+      * - 6
+        - X1D04 (port 4B bit 0)
+        - D/C
+      * - 7
+        - X1D05 (port 4B bit 1)
+        - RESET
+      * - 14
+        - 3V3
+        - LED (backlight)
+      * - 15
+        - X1D38 (port 1O)
+        - SDI (MOSI)
+
+   The chip select port also drives the codec reset (X1D09) high, so the onboard codec cannot be
+   used with this wiring.
+
+#. Build. ``-DSPOTIFY_DISPLAY=ST7789`` selects a 240 x 240 ST7789 panel instead of an ILI9341::
 
      cmake -G "Unix Makefiles" -B build
      xmake -C build
@@ -91,6 +131,13 @@ Quick start
      xrun --xscope app_spotify_controller/bin/app_spotify_controller.xe
 
 #. Start playing on any Spotify device, then use the buttons.
+
+*******
+Testing
+*******
+
+``tests/host/run.sh`` builds and runs host tests of the HTTP parser and the play/pause logic with
+the system C compiler, and renders the screen layouts as PPM images.
 
 *******
 Support

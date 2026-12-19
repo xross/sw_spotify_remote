@@ -10,6 +10,8 @@
  */
 
 #include <stdint.h>
+#include <xccompat.h>
+#include "screen.h"
 
 #define SPOTIFY_ACCOUNTS_HOST   "accounts.spotify.com"
 #define SPOTIFY_API_HOST        "api.spotify.com"
@@ -53,6 +55,11 @@ unsigned spotify_retry_after(void);
 /* Play/pause button: flips the playing state shown and returns the request
  * to send (SPOTIFY_REQ_PLAY or SPOTIFY_REQ_PAUSE). */
 unsigned spotify_toggle_play(unsigned now_ms);
+
+/* The display: the version changes whenever the screen state does */
+void spotify_set_status(const char status[]);
+unsigned spotify_screen_version(void);
+void spotify_get_screen(REFERENCE_PARAM(screen_state_t, state), unsigned now_ms);
 
 /* Non-zero while waiting for Spotify to report the state of the last
  * play/pause command: poll more often. */

@@ -9,6 +9,7 @@
 #include "jsmn.h"
 
 #include "http_response.h"
+#include "screen.h"
 #include "spotify.h"
 #include "spotify_credentials.h"
 
@@ -39,6 +40,11 @@ static jsmntok_t json[JSON_TOKENS];
 /* Playback state, to report changes */
 static int is_playing;
 static char track_id[TEXT_MAX];
+
+/* What the display shows. progress_ms is at screen_at_ms. */
+static screen_state_t screen;
+static unsigned screen_at_ms;
+static unsigned screen_version;
 
 /*
  * The playing state reported by Spotify lags a play or pause command by up
@@ -199,6 +205,54 @@ void spotify_init(void)
   is_playing = 0;
   track_id[0] = '\0';
   requested_playing = -1;
+  memset(&screen, 0, sizeof(screen));
+  screen_version++;
+}
+
+static void copy_text(char *to, const char *from)
+{
+  strncpy(to, from, SCREEN_TEXT_MAX - 1);
+  to[SCREEN_TEXT_MAX - 1] = '\0';
+}
+
+/* Progress of the item playing at now_ms */
+static unsigned progress_at(unsigned now_ms)
+{
+  unsigned p = screen.progress_ms;
+  if (screen.playing) {
+    p += now_ms - screen_at_ms;
+    if (screen.duration_ms > 0 && p > screen.duration_ms) {
+      p = screen.duration_ms;
+    }
+  }
+  return p;
+}
+
+static void set_playing(int playing, unsigned now_ms)
+{
+  screen.progress_ms = progress_at(now_ms);
+  screen_at_ms = now_ms;
+  screen.playing = playing;
+  screen_version++;
+}
+
+void spotify_set_status(const char status[])
+{
+  if (strcmp(screen.status, status) != 0) {
+    copy_text(screen.status, status);
+    screen_version++;
+  }
+}
+
+unsigned spotify_screen_version(void)
+{
+  return screen_version;
+}
+
+void spotify_get_screen(screen_state_t *state, unsigned now_ms)
+{
+  *state = screen;
+  state->progress_ms = progress_at(now_ms);
 }
 
 int spotify_confirming(unsigned now_ms)
@@ -212,6 +266,7 @@ int spotify_confirming(unsigned now_ms)
 unsigned spotify_toggle_play(unsigned now_ms)
 {
   is_playing = !is_playing;
+  set_playing(is_playing, now_ms);
   requested_playing = is_playing;
   requested_at_ms = now_ms;
   return is_playing ? SPOTIFY_REQ_PLAY : SPOTIFY_REQ_PAUSE;
@@ -375,6 +430,12 @@ static void handle_now_playing(unsigned now_ms)
     }
     track_id[0] = '\0';
     is_playing = 0;
+    if (screen.title[0] != '\0') {
+      screen.title[0] = '\0';
+      screen.playing = 0;
+      screen_version++;
+    }
+    spotify_set_status("Nothing playing");
     return;
   }
   if (r->body_truncated) {
@@ -437,6 +498,16 @@ static void handle_now_playing(unsigned now_ms)
     is_playing = playing;
     debug_printf(">>> %s at %s\n", playing ? "playing" : "paused", pos);
   }
+
+  // Each poll corrects the progress shown, for example after a seek
+  copy_text(screen.title, name[0] != '\0' ? name : "Unknown");
+  copy_text(screen.artist, artist);
+  copy_text(screen.album, album);
+  screen.playing = playing;
+  screen.progress_ms = (unsigned)progress;
+  screen.duration_ms = (unsigned)duration;
+  screen_at_ms = now_ms;
+  screen_version++;
 }
 
 int spotify_api_result(unsigned req, unsigned now_ms)
@@ -466,9 +537,12 @@ int spotify_api_result(unsigned req, unsigned now_ms)
     debug_printf("Spotify: HTTP %d %s %s\n", r->status, message, reason);
     if (strcmp(reason, "NO_ACTIVE_DEVICE") == 0) {
       debug_printf("Spotify: no active device. Start playing on a phone, computer or speaker first.\n");
+      spotify_set_status("No active device");
     }
     if (req == SPOTIFY_REQ_PLAY || req == SPOTIFY_REQ_PAUSE) {
-      requested_playing = -1;           // Let the next poll set the state
+      requested_playing = -1;           // Undo the toggle; the next poll sets the state
+      is_playing = !is_playing;
+      set_playing(is_playing, now_ms);
     }
     return SPOTIFY_API_FAILED;
   }
