@@ -24,6 +24,7 @@
 #define BODY_MAX             (12 * 1024)
 #define JSON_TOKENS          (600)
 #define TEXT_MAX             (96)
+#define CONFIRM_MS           (3000)    // Time for Spotify to report a play/pause command
 
 static char refresh_token[TOKEN_MAX] = SPOTIFY_REFRESH_TOKEN;
 static char access_token[TOKEN_MAX];
@@ -38,6 +39,15 @@ static jsmntok_t json[JSON_TOKENS];
 /* Playback state, to report changes */
 static int is_playing;
 static char track_id[TEXT_MAX];
+
+/*
+ * The playing state reported by Spotify lags a play or pause command by up
+ * to a few seconds. After a command, the requested state is kept until a
+ * poll reports it or CONFIRM_MS passes, so a second press toggles from the
+ * requested state rather than the stale one.
+ */
+static int requested_playing = -1;    // -1: no command waiting to be confirmed
+static unsigned requested_at_ms;
 
 /*
  * JSON helpers (jsmn)
@@ -188,6 +198,23 @@ void spotify_init(void)
   have_access_token = 0;
   is_playing = 0;
   track_id[0] = '\0';
+  requested_playing = -1;
+}
+
+int spotify_confirming(unsigned now_ms)
+{
+  if (requested_playing >= 0 && (int)(now_ms - requested_at_ms) >= CONFIRM_MS) {
+    requested_playing = -1;   // Give up waiting; polls now set the state
+  }
+  return requested_playing >= 0;
+}
+
+unsigned spotify_toggle_play(unsigned now_ms)
+{
+  is_playing = !is_playing;
+  requested_playing = is_playing;
+  requested_at_ms = now_ms;
+  return is_playing ? SPOTIFY_REQ_PLAY : SPOTIFY_REQ_PAUSE;
 }
 
 int spotify_have_token(unsigned now_s)
@@ -271,25 +298,16 @@ unsigned spotify_retry_after(void)
   return retry_after_s;
 }
 
-int spotify_is_playing(void)
+/* Get the message and reason of an API error response */
+static void api_error(const char *js, unsigned len, char *message, char *reason)
 {
-  return is_playing;
-}
-
-/* Print the "error" field of an API error response */
-static void print_api_error(int status, const char *js, unsigned len)
-{
-  char message[TEXT_MAX] = "";
-  char reason[TEXT_MAX] = "";
+  message[0] = '\0';
+  reason[0] = '\0';
   const int n = len > 0 ? json_parse(js, len) : -1;
   if (n > 0) {
     const int err = json_get(js, json, n, 0, "error");
-    json_string(js, json, json_get(js, json, n, err, "message"), message, sizeof(message));
-    json_string(js, json, json_get(js, json, n, err, "reason"), reason, sizeof(reason));
-  }
-  debug_printf("Spotify: HTTP %d %s %s\n", status, message, reason);
-  if (strcmp(reason, "NO_ACTIVE_DEVICE") == 0) {
-    debug_printf("Spotify: no active device. Start playing on a phone, computer or speaker first.\n");
+    json_string(js, json, json_get(js, json, n, err, "message"), message, TEXT_MAX);
+    json_string(js, json, json_get(js, json, n, err, "reason"), reason, TEXT_MAX);
   }
 }
 
@@ -344,12 +362,14 @@ static void format_time(char *out, unsigned max, long ms)
   snprintf(out, max, "%ld:%02ld", s / 60, s % 60);
 }
 
-static void handle_now_playing(void)
+static void handle_now_playing(unsigned now_ms)
 {
   const http_response_t *r = &response[SPOTIFY_RESP_API];
   const char *js = body[SPOTIFY_RESP_API];
 
+  (void)spotify_confirming(now_ms);
   if (r->status == 204 || r->body_len == 0) {
+    requested_playing = -1;
     if (track_id[0] != '\0' || is_playing) {
       debug_printf("Spotify: nothing playing\n");
     }
@@ -366,7 +386,14 @@ static void handle_now_playing(void)
   }
 
   const int item = json_get(js, json, n, 0, "item");
-  const int playing = json_bool(js, json, json_get(js, json, n, 0, "is_playing"));
+  int playing = json_bool(js, json, json_get(js, json, n, 0, "is_playing"));
+  if (requested_playing >= 0) {
+    if (playing == requested_playing) {
+      requested_playing = -1;           // Confirmed
+    } else {
+      playing = requested_playing;      // Not reported yet: keep the request
+    }
+  }
   const long progress = json_long(js, json, json_get(js, json, n, 0, "progress_ms"));
   char id[TEXT_MAX], name[TEXT_MAX], artist[TEXT_MAX], album[TEXT_MAX], image[160];
   char pos[16], dur[16];
@@ -412,7 +439,7 @@ static void handle_now_playing(void)
   }
 }
 
-int spotify_api_result(unsigned req)
+int spotify_api_result(unsigned req, unsigned now_ms)
 {
   const http_response_t *r = &response[SPOTIFY_RESP_API];
   retry_after_s = 0;
@@ -427,14 +454,34 @@ int spotify_api_result(unsigned req)
     return SPOTIFY_API_RETRY;
   }
   if (r->status < 200 || r->status >= 300) {
-    print_api_error(r->status, body[SPOTIFY_RESP_API], r->body_len);
+    char message[TEXT_MAX], reason[TEXT_MAX];
+    api_error(body[SPOTIFY_RESP_API], r->body_len, message, reason);
+    // Spotify refuses to play when playing, or pause when paused, with
+    // 403 "Restriction violated": the player is already in that state
+    if (r->status == 403 && (req == SPOTIFY_REQ_PLAY || req == SPOTIFY_REQ_PAUSE) &&
+        strstr(message, "Restriction violated") != NULL) {
+      debug_printf(">>> already %s\n", req == SPOTIFY_REQ_PLAY ? "playing" : "paused");
+      return SPOTIFY_API_OK;
+    }
+    debug_printf("Spotify: HTTP %d %s %s\n", r->status, message, reason);
+    if (strcmp(reason, "NO_ACTIVE_DEVICE") == 0) {
+      debug_printf("Spotify: no active device. Start playing on a phone, computer or speaker first.\n");
+    }
+    if (req == SPOTIFY_REQ_PLAY || req == SPOTIFY_REQ_PAUSE) {
+      requested_playing = -1;           // Let the next poll set the state
+    }
     return SPOTIFY_API_FAILED;
   }
 
   switch (req) {
-    case SPOTIFY_REQ_NOW_PLAYING: handle_now_playing(); break;
-    case SPOTIFY_REQ_PLAY:        is_playing = 1; debug_printf(">>> play\n"); break;
-    case SPOTIFY_REQ_PAUSE:       is_playing = 0; debug_printf(">>> pause\n"); break;
+    case SPOTIFY_REQ_NOW_PLAYING: handle_now_playing(now_ms); break;
+    case SPOTIFY_REQ_PLAY:
+    case SPOTIFY_REQ_PAUSE:
+      debug_printf(">>> %s\n", req == SPOTIFY_REQ_PLAY ? "play" : "pause");
+      if (requested_playing >= 0) {
+        requested_at_ms = now_ms;       // Allow time from when Spotify accepted it
+      }
+      break;
     case SPOTIFY_REQ_NEXT:        debug_printf(">>> next\n"); break;
     case SPOTIFY_REQ_PREVIOUS:    debug_printf(">>> previous\n"); break;
     default: break;

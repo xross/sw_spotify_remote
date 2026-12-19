@@ -1,0 +1,17 @@
+#!/bin/sh
+# Copyright 2026 XMOS LIMITED.
+# This Software is subject to the terms of the XMOS Public Licence: Version 1.
+# Build and run the host tests with the system C compiler.
+set -e
+here=$(cd "$(dirname "$0")" && pwd)
+src=$here/../../app_spotify_controller/src
+out=${TMPDIR:-/tmp}/sw_spotify_controller_host_tests
+mkdir -p "$out"
+
+# Placeholder credentials, so the tests never use real ones
+printf '#define SPOTIFY_CLIENT_ID "test-client"\n#define SPOTIFY_REFRESH_TOKEN "test-refresh-token"\n' \
+    > "$out/spotify_credentials.h"
+
+cc -std=c99 -Wall -Wextra -Werror -I"$out" -I"$here/stubs" -I"$src" -I"$here/../../third_party/jsmn" \
+   -o "$out/test_spotify" "$here/test_spotify.c" "$src/http_response.c" "$src/spotify.c"
+"$out/test_spotify"

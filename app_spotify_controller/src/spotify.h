@@ -10,7 +10,6 @@
  */
 
 #include <stdint.h>
-#include <xccompat.h>
 
 #define SPOTIFY_ACCOUNTS_HOST   "accounts.spotify.com"
 #define SPOTIFY_API_HOST        "api.spotify.com"
@@ -46,11 +45,18 @@ void spotify_clear_token(void);
 unsigned spotify_token_request(uint8_t request[], unsigned max_len);
 int spotify_token_result(unsigned now_s);
 
-/* API */
+/* API. Times are in milliseconds from any starting point. */
 unsigned spotify_api_request(unsigned req, uint8_t request[], unsigned max_len);
-int spotify_api_result(unsigned req);
-int spotify_is_playing(void);
+int spotify_api_result(unsigned req, unsigned now_ms);
 unsigned spotify_retry_after(void);
+
+/* Play/pause button: flips the playing state shown and returns the request
+ * to send (SPOTIFY_REQ_PLAY or SPOTIFY_REQ_PAUSE). */
+unsigned spotify_toggle_play(unsigned now_ms);
+
+/* Non-zero while waiting for Spotify to report the state of the last
+ * play/pause command: poll more often. */
+int spotify_confirming(unsigned now_ms);
 
 /* Responses */
 void spotify_response_start(unsigned which);

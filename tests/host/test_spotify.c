@@ -1,0 +1,132 @@
+// Copyright 2026 XMOS LIMITED.
+// This Software is subject to the terms of the XMOS Public Licence: Version 1.
+
+/* Host tests for http_response.c and the play/pause logic of spotify.c.
+ * Build and run with tests/host/run.sh. */
+
+#include <stdio.h>
+#include <string.h>
+#include "http_response.h"
+#include "spotify.h"
+
+static int fails;
+#define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); fails++; } } while (0)
+
+static int feed(http_response_t *r, const char *s, unsigned step)
+{
+  int res = HTTP_INCOMPLETE;
+  const unsigned n = (unsigned)strlen(s);
+  for (unsigned i = 0; i < n; i += step) {
+    const unsigned k = (n - i < step) ? n - i : step;
+    res = http_response_feed(r, (const uint8_t *)s + i, k);
+  }
+  return res;
+}
+
+static void test_http_response(void)
+{
+  char body[64];
+  http_response_t r;
+  for (unsigned step = 1; step <= 7; step += 3) {
+    http_response_init(&r, body, sizeof body);
+    CHECK(feed(&r, "HTTP/1.1 200 OK\r\ncontent-length: 5\r\n\r\nhelloEXTRA", step) == HTTP_COMPLETE);
+    CHECK(r.status == 200 && r.keep_alive && strcmp(body, "hello") == 0);
+    http_response_init(&r, body, sizeof body);
+    CHECK(feed(&r, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nWiki\r\n5;ext=1\r\npedia\r\n0\r\nX-T: 1\r\n\r\n", step) == HTTP_COMPLETE);
+    CHECK(strcmp(body, "Wikipedia") == 0 && r.keep_alive);
+    http_response_init(&r, body, sizeof body);
+    CHECK(feed(&r, "HTTP/1.1 204 No Content\r\nRetry-After: 7\r\n\r\n", step) == HTTP_COMPLETE);
+    CHECK(r.status == 204 && r.body_len == 0 && r.retry_after == 7);
+    http_response_init(&r, body, sizeof body);
+    CHECK(feed(&r, "HTTP/1.0 200 ok\r\nContent-type: text/html\r\n\r\nabc", step) == HTTP_INCOMPLETE);
+    CHECK(http_response_eof(&r) == HTTP_COMPLETE && strcmp(body, "abc") == 0 && !r.keep_alive);
+    http_response_init(&r, body, sizeof body);
+    CHECK(feed(&r, "HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 3\r\n\r\nab", step) == HTTP_INCOMPLETE);
+    CHECK(http_response_eof(&r) == HTTP_ERROR && r.status == 401 && !r.keep_alive);
+  }
+  char small[8];
+  http_response_init(&r, small, sizeof small);
+  CHECK(feed(&r, "HTTP/1.1 200 OK\r\nContent-Length: 20\r\n\r\n0123456789abcdefghij", 3) == HTTP_COMPLETE);
+  CHECK(r.body_truncated && strcmp(small, "0123456") == 0 && r.body_received == 20);
+  http_response_init(&r, body, sizeof body);
+  CHECK(feed(&r, "garbage\r\n", 1) == HTTP_ERROR);
+}
+
+/* Give the API parser a complete response */
+static int api_response(unsigned req, unsigned now_ms, int status, const char *json)
+{
+  char response[1024];
+  snprintf(response, sizeof response, "HTTP/1.1 %d X\r\nContent-Length: %u\r\n\r\n%s",
+           status, (unsigned)strlen(json), json);
+  spotify_response_start(SPOTIFY_RESP_API);
+  CHECK(spotify_response_feed(SPOTIFY_RESP_API, (const uint8_t *)response, strlen(response)) == HTTP_COMPLETE);
+  return spotify_api_result(req, now_ms);
+}
+
+static const char *now_playing(int playing)
+{
+  static char json[256];
+  snprintf(json, sizeof json,
+           "{\"is_playing\":%s,\"progress_ms\":124000,\"item\":{\"id\":\"t1\",\"name\":\"Shooting Shark\","
+           "\"duration_ms\":430000,\"artists\":[{\"name\":\"Blue Oyster Cult\"}],"
+           "\"album\":{\"name\":\"The Revolution By Night\",\"images\":[]}}}",
+           playing ? "true" : "false");
+  return json;
+}
+
+#define RESTRICTED "{\"error\":{\"status\":403,\"message\":\"Player command failed: Restriction violated\",\"reason\":\"UNKNOWN\"}}"
+
+/* The sequence that went wrong on hardware: pause, then a poll still
+ * reporting playing, then play. */
+static void test_play_pause(void)
+{
+  unsigned t = 0;
+  spotify_init();
+
+  CHECK(api_response(SPOTIFY_REQ_NOW_PLAYING, t, 200, now_playing(1)) == SPOTIFY_API_OK);
+  CHECK(!spotify_confirming(t));
+
+  // Press: pause
+  t = 1000;
+  CHECK(spotify_toggle_play(t) == SPOTIFY_REQ_PAUSE);
+  CHECK(spotify_confirming(t));
+  CHECK(api_response(SPOTIFY_REQ_PAUSE, t + 200, 204, "") == SPOTIFY_API_OK);
+
+  // A poll that has not caught up yet does not undo the pause
+  CHECK(api_response(SPOTIFY_REQ_NOW_PLAYING, t + 700, 200, now_playing(1)) == SPOTIFY_API_OK);
+  CHECK(spotify_confirming(t + 700));
+
+  // Press again: play, not a second pause
+  t = 2000;
+  CHECK(spotify_toggle_play(t) == SPOTIFY_REQ_PLAY);
+
+  // Spotify had not paused yet, so it refuses: treated as done
+  CHECK(api_response(SPOTIFY_REQ_PLAY, t + 200, 403, RESTRICTED) == SPOTIFY_API_OK);
+
+  // A poll reporting playing confirms the request
+  CHECK(api_response(SPOTIFY_REQ_NOW_PLAYING, t + 700, 200, now_playing(1)) == SPOTIFY_API_OK);
+  CHECK(!spotify_confirming(t + 700));
+  CHECK(spotify_toggle_play(t + 800) == SPOTIFY_REQ_PAUSE);
+
+  // Spotify never reports the pause: after the confirmation window, polls
+  // set the state again
+  CHECK(api_response(SPOTIFY_REQ_PAUSE, t + 900, 204, "") == SPOTIFY_API_OK);
+  CHECK(spotify_confirming(t + 3800));
+  CHECK(!spotify_confirming(t + 3900 + 1));
+  CHECK(api_response(SPOTIFY_REQ_NOW_PLAYING, t + 4000, 200, now_playing(1)) == SPOTIFY_API_OK);
+  CHECK(spotify_toggle_play(t + 4100) == SPOTIFY_REQ_PAUSE);
+
+  // Other errors are reported and end the confirmation
+  CHECK(api_response(SPOTIFY_REQ_PAUSE, t + 4200, 404,
+                     "{\"error\":{\"status\":404,\"message\":\"Player command failed: No active device found\",\"reason\":\"NO_ACTIVE_DEVICE\"}}")
+        == SPOTIFY_API_FAILED);
+  CHECK(!spotify_confirming(t + 4200));
+}
+
+int main(void)
+{
+  test_http_response();
+  test_play_pause();
+  printf("%s (%d failures)\n", fails ? "FAILED" : "all passed", fails);
+  return fails != 0;
+}

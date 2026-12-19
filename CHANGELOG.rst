@@ -9,6 +9,7 @@ sw_spotify_controller change log
     buttons, over WiFi and TLS
   * ADDED: tools/spotify_auth.py: authorises the controller (OAuth PKCE) and
     writes spotify_credentials.h
+  * ADDED: Host tests of the HTTP parser and play/pause logic (tests/host)
 
   * Changes to dependencies:
 

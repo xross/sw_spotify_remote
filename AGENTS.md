@@ -14,6 +14,11 @@ the access limitation and any material verification gaps.
   are ignored by git; the refresh token in `spotify_credentials.h` gives
   control of the user's Spotify playback. Stage files by name.
 - `http_response.c` and `spotify.c` are plain C so they can be unit tested on
-  the host; keep xC (`*.xc`) to the tasks that use interfaces and ports.
+  the host (`tests/host/run.sh`); keep xC (`*.xc`) to the tasks that use
+  interfaces and ports. Run the host tests after changing either file.
+- Spotify reports a play/pause command's effect up to a few seconds late,
+  and refuses play when playing (or pause when paused) with 403
+  "Restriction violated". `spotify.c` keeps the requested state while
+  confirming it and treats that 403 as success; keep both behaviours.
 - Functions that call into lib_tls or Mbed TLS need generous stack; see the
   `#pragma stackfunction` notes in lib_tls.

@@ -5,7 +5,8 @@
  * Spotify controller task.
  *
  * Gets an access token from the refresh token, then polls the currently
- * playing item every POLL_S seconds on a kept-alive connection to the Web
+ * playing item every 5 s (every 0.5 s while confirming a play/pause
+ * command) on a kept-alive connection to the Web
  * API, and sends play/pause/next/previous commands from the buttons.
  */
 
@@ -19,8 +20,10 @@
 #define DEBUG_UNIT APP
 #include "debug_print.h"
 
-#define POLL_S              (5)
-#define RETRY_S             (10)
+#define TICK_MS             (250)
+#define POLL_MS             (5000)
+#define CONFIRM_POLL_MS     (500)    // While confirming play/pause
+#define RETRY_MS            (10000)
 #define REQUEST_MAX         (1024)
 #define RECV_CHUNK          (512)
 #define HTTPS_PORT          (443)
@@ -39,20 +42,20 @@ void spotify_app(client tls_if i_tls, chanend c_buttons)
 {
   timer tmr;
   unsigned tick_time;
-  unsigned now_s = 0;            // Seconds since start
+  unsigned now_ms = 0;           // Milliseconds since start
 
   int32_t token_conn = -1;
   conn_state_t token_state = CONN_DOWN;
   int token_failed = 0;          // Refresh token no longer valid: stop
-  unsigned token_retry_s = 0;
+  unsigned token_retry_ms = 0;
 
   int32_t api_conn = -1;
   conn_state_t api_state = CONN_DOWN;
   int api_request = NO_REQUEST;  // Request in progress
   int pending_cmd = NO_REQUEST;  // Command from the buttons waiting to be sent
   int retried_unauthorized = 0;
-  unsigned next_poll_s = 0;
-  unsigned api_retry_s = 0;
+  unsigned next_poll_ms = 0;
+  unsigned api_retry_ms = 0;
 
   int ready = 0;                 // Network up and time known
   uint8_t data[RECV_CHUNK];
@@ -62,9 +65,9 @@ void spotify_app(client tls_if i_tls, chanend c_buttons)
 
   while (1) {
     select {
-      // One-second tick
-      case tmr when timerafter(tick_time + XS1_TIMER_HZ) :> tick_time:
-        now_s++;
+      // Tick
+      case tmr when timerafter(tick_time + TICK_MS * XS1_TIMER_KHZ) :> tick_time:
+        now_ms += TICK_MS;
         if (!ready) {
           tls_status_t status;
           i_tls.get_status(status);
@@ -78,7 +81,7 @@ void spotify_app(client tls_if i_tls, chanend c_buttons)
       // Buttons
       case c_buttons :> int button:
         if (button == BUTTON_PLAY_PAUSE) {
-          pending_cmd = spotify_is_playing() ? SPOTIFY_REQ_PAUSE : SPOTIFY_REQ_PLAY;
+          pending_cmd = spotify_toggle_play(now_ms);
         } else if (button == BUTTON_NEXT) {
           pending_cmd = SPOTIFY_REQ_NEXT;
         } else if (button == BUTTON_PREVIOUS) {
@@ -105,16 +108,16 @@ void spotify_app(client tls_if i_tls, chanend c_buttons)
 
         } else if (event == TLS_EVENT_CONNECT_FAILED) {
           debug_printf("Spotify: connection failed (%d), retrying in %d s\n",
-                       i_tls.get_error(conn), RETRY_S);
+                       i_tls.get_error(conn), RETRY_MS / 1000);
           i_tls.close(conn);
           if (is_token) {
             token_conn = -1;
             token_state = CONN_DOWN;
-            token_retry_s = now_s + RETRY_S;
+            token_retry_ms = now_ms + RETRY_MS;
           } else if (is_api) {
             api_conn = -1;
             api_state = CONN_DOWN;
-            api_retry_s = now_s + RETRY_S;
+            api_retry_ms = now_ms + RETRY_MS;
           }
 
         } else if (event == TLS_EVENT_RECV_DATA || event == TLS_EVENT_CLOSED) {
@@ -137,9 +140,9 @@ void spotify_app(client tls_if i_tls, chanend c_buttons)
               i_tls.close(token_conn);
               token_conn = -1;
               token_state = CONN_DOWN;
-              const int r = (result == HTTP_COMPLETE_RESPONSE) ? spotify_token_result(now_s) : SPOTIFY_TOKEN_RETRY;
+              const int r = (result == HTTP_COMPLETE_RESPONSE) ? spotify_token_result(now_ms / 1000) : SPOTIFY_TOKEN_RETRY;
               if (r == SPOTIFY_TOKEN_RETRY) {
-                token_retry_s = now_s + RETRY_S;
+                token_retry_ms = now_ms + RETRY_MS;
               } else if (r != SPOTIFY_TOKEN_OK) {
                 token_failed = 1;
               }
@@ -153,7 +156,7 @@ void spotify_app(client tls_if i_tls, chanend c_buttons)
                 api_state = CONN_DOWN;
               }
               if (result == HTTP_COMPLETE_RESPONSE) {
-                const int r = spotify_api_result(req);
+                const int r = spotify_api_result(req, now_ms);
                 if (r == SPOTIFY_API_UNAUTHORIZED && !retried_unauthorized) {
                   // Refresh the token and retry the request once
                   retried_unauthorized = 1;
@@ -161,16 +164,17 @@ void spotify_app(client tls_if i_tls, chanend c_buttons)
                     pending_cmd = req;
                   }
                 } else if (r == SPOTIFY_API_RETRY) {
-                  api_retry_s = now_s + spotify_retry_after();
+                  api_retry_ms = now_ms + spotify_retry_after() * 1000;
                 } else {
                   retried_unauthorized = 0;
                 }
                 if (req != SPOTIFY_REQ_NOW_PLAYING && r == SPOTIFY_API_OK) {
-                  next_poll_s = now_s + 1;   // Show the effect of the command soon
+                  // Show the effect of the command soon
+                  next_poll_ms = now_ms + (spotify_confirming(now_ms) ? CONFIRM_POLL_MS : 1000);
                 }
               } else {
                 debug_printf("Spotify: bad response, reconnecting\n");
-                api_retry_s = now_s + 1;
+                api_retry_ms = now_ms + 1000;
               }
             }
           } else if (event == TLS_EVENT_CLOSED) {
@@ -196,28 +200,28 @@ void spotify_app(client tls_if i_tls, chanend c_buttons)
     }
 
     // Get an access token when there is none or it is about to expire
-    if (!spotify_have_token(now_s)) {
-      if (token_state == CONN_DOWN && (int)(now_s - token_retry_s) >= 0) {
+    if (!spotify_have_token(now_ms / 1000)) {
+      if (token_state == CONN_DOWN && (int)(now_ms - token_retry_ms) >= 0) {
         debug_printf("Spotify: getting an access token\n");
         token_conn = i_tls.connect(SPOTIFY_ACCOUNTS_HOST, strlen(SPOTIFY_ACCOUNTS_HOST), HTTPS_PORT);
         if (token_conn >= 0) {
           token_state = CONN_CONNECTING;
         } else {
-          token_retry_s = now_s + RETRY_S;
+          token_retry_ms = now_ms + RETRY_MS;
         }
       }
       continue;
     }
 
     // Commands, then polls, on the API connection
-    const int poll_due = (int)(now_s - next_poll_s) >= 0;
-    if ((pending_cmd != NO_REQUEST || poll_due) && (int)(now_s - api_retry_s) >= 0) {
+    const int poll_due = (int)(now_ms - next_poll_ms) >= 0;
+    if ((pending_cmd != NO_REQUEST || poll_due) && (int)(now_ms - api_retry_ms) >= 0) {
       if (api_state == CONN_DOWN) {
         api_conn = i_tls.connect(SPOTIFY_API_HOST, strlen(SPOTIFY_API_HOST), HTTPS_PORT);
         if (api_conn >= 0) {
           api_state = CONN_CONNECTING;
         } else {
-          api_retry_s = now_s + RETRY_S;
+          api_retry_ms = now_ms + RETRY_MS;
         }
       } else if (api_state == CONN_IDLE) {
         int req;
@@ -226,7 +230,7 @@ void spotify_app(client tls_if i_tls, chanend c_buttons)
           pending_cmd = NO_REQUEST;
         } else {
           req = SPOTIFY_REQ_NOW_PLAYING;
-          next_poll_s = now_s + POLL_S;
+          next_poll_ms = now_ms + (spotify_confirming(now_ms) ? CONFIRM_POLL_MS : POLL_MS);
         }
         const unsigned len = spotify_api_request(req, request, sizeof(request));
         spotify_response_start(SPOTIFY_RESP_API);
