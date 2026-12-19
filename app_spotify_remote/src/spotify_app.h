@@ -24,6 +24,8 @@ void buttons(in port p_buttons, chanend c_buttons);
 /** Updates of the now-playing screen, from spotify_app() to display(). */
 typedef interface display_if {
   void update(screen_state_t state);
+  /** Album art has been downloaded: decode it (returns when decoded). */
+  void art_ready(void);
 } display_if;
 
 /** Draw the now-playing screen on the SPI LCD. */

@@ -25,6 +25,9 @@
 #define BODY_MAX             (12 * 1024)
 #define JSON_TOKENS          (600)
 #define TEXT_MAX             (96)
+#define ART_JPEG_MAX         (80 * 1024)   // 300 x 300 album art is up to about 50 KB
+#define ART_SOURCE_MIN_PX    (150)     // Download the smallest image at least this wide
+#define URL_MAX              (160)
 #define CONFIRM_MS           (3000)    // Time for Spotify to report a play/pause command
 
 static char refresh_token[TOKEN_MAX] = SPOTIFY_REFRESH_TOKEN;
@@ -34,7 +37,17 @@ static int have_access_token;
 static unsigned retry_after_s;
 
 static char body[2][BODY_MAX];
-static http_response_t response[2];
+static char art_body[ART_JPEG_MAX + 1];
+static http_response_t response[3];
+
+/* Album art. art_seq changes with the image URL; the other numbers record
+ * which image is being downloaded and which one was downloaded. */
+static char art_url[URL_MAX];
+static unsigned art_seq;
+static char fetch_url[URL_MAX];
+static unsigned fetch_seq;
+static unsigned jpeg_seq;
+static unsigned jpeg_len;
 static jsmntok_t json[JSON_TOKENS];
 
 /* Playback state, to report changes */
@@ -330,7 +343,11 @@ unsigned spotify_api_request(unsigned req, uint8_t request[], unsigned max_len)
  */
 void spotify_response_start(unsigned which)
 {
-  http_response_init(&response[which], body[which], BODY_MAX);
+  if (which == SPOTIFY_RESP_ART) {
+    http_response_init(&response[which], art_body, sizeof(art_body));
+  } else {
+    http_response_init(&response[which], body[which], BODY_MAX);
+  }
 }
 
 int spotify_response_feed(unsigned which, const uint8_t data[], unsigned len)
@@ -456,7 +473,7 @@ static void handle_now_playing(unsigned now_ms)
     }
   }
   const long progress = json_long(js, json, json_get(js, json, n, 0, "progress_ms"));
-  char id[TEXT_MAX], name[TEXT_MAX], artist[TEXT_MAX], album[TEXT_MAX], image[160];
+  char id[TEXT_MAX], name[TEXT_MAX], artist[TEXT_MAX], album[TEXT_MAX], image[URL_MAX];
   char pos[16], dur[16];
 
   json_string(js, json, json_get(js, json, n, item, "id"), id, sizeof(id));
@@ -475,12 +492,30 @@ static void handle_now_playing(unsigned now_ms)
   }
   json_string(js, json, json_get(js, json, n, album_obj, "name"), album, sizeof(album));
 
-  // Smallest album image (the last in the list), for a small display
+  // The smallest image at least ART_SOURCE_MIN_PX wide (Spotify gives 640,
+  // 300 and 64 pixels), or the largest if none is
   const int images = json_get(js, json, n, album_obj, "images");
   image[0] = '\0';
   if (images >= 0 && json[images].size > 0) {
-    const int img = json_index(json, n, images, json[images].size - 1);
-    json_string(js, json, json_get(js, json, n, img, "url"), image, sizeof(image));
+    int best = -1;
+    long best_width = 0;
+    for (int i = 0; i < json[images].size; i++) {
+      const int img = json_index(json, n, images, i);
+      const long width = json_long(js, json, json_get(js, json, n, img, "width"));
+      const int big_enough = width >= ART_SOURCE_MIN_PX;
+      const int best_big_enough = best_width >= ART_SOURCE_MIN_PX;
+      if (best < 0 || (big_enough && (!best_big_enough || width < best_width)) ||
+          (!big_enough && !best_big_enough && width > best_width)) {
+        best = img;
+        best_width = width;
+      }
+    }
+    json_string(js, json, json_get(js, json, n, best, "url"), image, sizeof(image));
+  }
+  if (strcmp(image, art_url) != 0) {
+    strncpy(art_url, image, URL_MAX - 1);
+    art_url[URL_MAX - 1] = '\0';
+    art_seq++;
   }
 
   format_time(pos, sizeof(pos), progress);
@@ -510,8 +545,88 @@ static void handle_now_playing(unsigned now_ms)
   screen.playing = playing;
   screen.progress_ms = (unsigned)progress;
   screen.duration_ms = (unsigned)duration;
+  screen.art_seq = art_url[0] != '\0' ? art_seq : 0;
   screen_at_ms = now_ms;
   screen_version++;
+}
+
+/*
+ * Album art
+ */
+int spotify_art_wanted(void)
+{
+  return art_url[0] != '\0' && art_seq != fetch_seq;
+}
+
+/* Split https://host/path; returns a pointer to the path, or NULL */
+static const char *url_path(const char *url, char *host, unsigned host_max)
+{
+  static const char scheme[] = "https://";
+  if (strncmp(url, scheme, sizeof(scheme) - 1) != 0) {
+    return NULL;
+  }
+  const char *h = url + sizeof(scheme) - 1;
+  const char *path = strchr(h, '/');
+  if (path == NULL || (unsigned)(path - h) + 1 > host_max) {
+    return NULL;
+  }
+  memcpy(host, h, (size_t)(path - h));
+  host[path - h] = '\0';
+  return path;
+}
+
+unsigned spotify_art_start(char host[], unsigned host_max)
+{
+  strcpy(fetch_url, art_url);
+  fetch_seq = art_seq;
+  if (url_path(fetch_url, host, host_max) == NULL) {
+    debug_printf("Art: cannot use URL %s\n", fetch_url);
+    return 0;
+  }
+  return (unsigned)strlen(host);
+}
+
+unsigned spotify_art_request(uint8_t request[], unsigned max_len)
+{
+  char host[64];
+  const char *path = url_path(fetch_url, host, sizeof(host));
+  if (path == NULL) {
+    return 0;
+  }
+  const int n = snprintf((char *)request, max_len,
+                         "GET %s HTTP/1.1\r\n"
+                         "Host: %s\r\n"
+                         "Connection: close\r\n"
+                         "\r\n",
+                         path, host);
+  return (n > 0 && (unsigned)n < max_len) ? (unsigned)n : 0;
+}
+
+void spotify_art_retry(void)
+{
+  if (fetch_seq == art_seq) {
+    fetch_seq = art_seq - 1;
+  }
+}
+
+int spotify_art_result(void)
+{
+  const http_response_t *r = &response[SPOTIFY_RESP_ART];
+  if (r->status != 200 || r->body_truncated || r->body_len == 0) {
+    debug_printf("Art: download failed (HTTP %d, %d bytes%s)\n", r->status,
+                 (int)r->body_received, r->body_truncated ? ", too large" : "");
+    return 0;
+  }
+  jpeg_len = r->body_len;
+  jpeg_seq = fetch_seq;
+  return 1;
+}
+
+const uint8_t *spotify_art_jpeg(unsigned *len, unsigned *seq)
+{
+  *len = jpeg_len;
+  *seq = jpeg_seq;
+  return jpeg_len > 0 ? (const uint8_t *)art_body : NULL;
 }
 
 int spotify_api_result(unsigned req, unsigned now_ms)

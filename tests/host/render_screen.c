@@ -62,6 +62,7 @@ int main(int argc, char *argv[])
   screen_state_t playing = {
     .title = "Shooting Shark", .artist = "Blue \xC3\x96yster Cult",
     .album = "The Revolution By Night", .playing = 1, .progress_ms = 124000, .duration_ms = 430000,
+    .art_seq = 1,
   };
   screen_state_t paused_long = {
     .title = "Don\xE2\x80\x99t Fear the Reaper \xE2\x80\x93 Live at the Hammersmith Odeon, London, 1981 (Remastered)",

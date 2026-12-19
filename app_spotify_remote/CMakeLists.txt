@@ -17,6 +17,8 @@ foreach(credentials wifi_credentials.h spotify_credentials.h)
     endif()
 endforeach()
 
+# The Mbed TLS pool (default 96 KB) holds the API and album art connections at
+# once: a 96 KB pool runs out decrypting some images.
 # SPOTIFY_DISPLAY selects the SPI LCD: ILI9341 (240 x 320, used in landscape)
 # or ST7789 (240 x 240)
 if(NOT DEFINED SPOTIFY_DISPLAY)
@@ -32,6 +34,7 @@ set(APP_COMPILER_FLAGS      -O2
                             -lquadflash
                             -DSPOTIFY_DISPLAY_${SPOTIFY_DISPLAY}=1
                             -DDISPLAY_SPI_KHZ=50000
+                            -DMBEDTLS_XCORE_HEAP_SIZE=122880
                             -DDEBUG_PRINT_ENABLE_APP=1
                             -DDEBUG_PRINT_ENABLE_LIB_TLS=1
                             -DDEBUG_PRINT_ENABLE_LIB_WIFI=1

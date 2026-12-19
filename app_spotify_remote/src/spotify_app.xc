@@ -7,7 +7,8 @@
  * Gets an access token from the refresh token, then polls the currently
  * playing item every 5 s (every 0.5 s while confirming a play/pause
  * command) on a kept-alive connection to the Web
- * API, and sends play/pause/next/previous commands from the buttons.
+ * API, and sends play/pause/next/previous commands from the buttons. When
+ * the album art changes, it downloads the image for the display.
  */
 
 #include <xs1.h>
@@ -56,6 +57,11 @@ void spotify_app(client tls_if i_tls, chanend c_buttons, client interface displa
   int retried_unauthorized = 0;
   unsigned next_poll_ms = 0;
   unsigned api_retry_ms = 0;
+
+  int32_t art_conn = -1;
+  conn_state_t art_state = CONN_DOWN;
+  unsigned art_retry_ms = 0;
+  char art_host[64];
 
   int ready = 0;                 // Network up and time known
   uint8_t data[RECV_CHUNK];
@@ -108,6 +114,7 @@ void spotify_app(client tls_if i_tls, chanend c_buttons, client interface displa
         const tls_event_t event = i_tls.get_event(conn);
         const int is_token = (conn == token_conn && conn >= 0);
         const int is_api = (conn == api_conn && conn >= 0);
+        const int is_art = (conn == art_conn && conn >= 0);
 
         if (event == TLS_EVENT_CONNECTED) {
           if (is_token) {
@@ -117,6 +124,11 @@ void spotify_app(client tls_if i_tls, chanend c_buttons, client interface displa
             token_state = CONN_BUSY;
           } else if (is_api) {
             api_state = CONN_IDLE;
+          } else if (is_art) {
+            const unsigned len = spotify_art_request(request, sizeof(request));
+            spotify_response_start(SPOTIFY_RESP_ART);
+            (void)i_tls.send(conn, request, len);
+            art_state = CONN_BUSY;
           }
 
         } else if (event == TLS_EVENT_CONNECT_FAILED) {
@@ -131,12 +143,18 @@ void spotify_app(client tls_if i_tls, chanend c_buttons, client interface displa
             api_conn = -1;
             api_state = CONN_DOWN;
             api_retry_ms = now_ms + RETRY_MS;
+          } else if (is_art) {
+            art_conn = -1;
+            art_state = CONN_DOWN;
+            art_retry_ms = now_ms + RETRY_MS;
+            spotify_art_retry();
           }
 
         } else if (event == TLS_EVENT_RECV_DATA || event == TLS_EVENT_CLOSED) {
-          const unsigned which = is_token ? SPOTIFY_RESP_TOKEN : SPOTIFY_RESP_API;
+          const unsigned which = is_token ? SPOTIFY_RESP_TOKEN : (is_art ? SPOTIFY_RESP_ART : SPOTIFY_RESP_API);
           int result = HTTP_INCOMPLETE_RESPONSE;
-          const int busy = (is_token && token_state == CONN_BUSY) || (is_api && api_state == CONN_BUSY);
+          const int busy = (is_token && token_state == CONN_BUSY) || (is_api && api_state == CONN_BUSY) ||
+                           (is_art && art_state == CONN_BUSY);
           int32_t n;
           while ((n = i_tls.recv(conn, data, sizeof(data))) > 0) {
             if (busy) {
@@ -148,7 +166,19 @@ void spotify_app(client tls_if i_tls, chanend c_buttons, client interface displa
           }
 
           if (busy && result != HTTP_INCOMPLETE_RESPONSE) {
-            if (is_token) {
+            if (is_art) {
+              // The image server closes the connection after each request
+              i_tls.close(art_conn);
+              art_conn = -1;
+              art_state = CONN_DOWN;
+              if (result != HTTP_COMPLETE_RESPONSE) {
+                debug_printf("Art: incomplete download (%d), retrying\n", i_tls.get_error(conn));
+                art_retry_ms = now_ms + RETRY_MS;
+                spotify_art_retry();
+              } else if (spotify_art_result()) {
+                i_display.art_ready();
+              }
+            } else if (is_token) {
               // The token connection is closed after each request
               i_tls.close(token_conn);
               token_conn = -1;
@@ -203,6 +233,9 @@ void spotify_app(client tls_if i_tls, chanend c_buttons, client interface displa
             } else if (is_api) {
               api_conn = -1;
               api_state = CONN_DOWN;
+            } else if (is_art) {
+              art_conn = -1;
+              art_state = CONN_DOWN;
             }
           }
         }
@@ -214,6 +247,21 @@ void spotify_app(client tls_if i_tls, chanend c_buttons, client interface displa
      */
     if (!ready || token_failed) {
       continue;
+    }
+
+    // Download new album art (no access token needed)
+    if (spotify_art_wanted() && art_state == CONN_DOWN && (int)(now_ms - art_retry_ms) >= 0) {
+      const unsigned host_len = spotify_art_start(art_host, sizeof(art_host));
+      if (host_len > 0) {
+        art_conn = i_tls.connect(art_host, host_len, HTTPS_PORT);
+        if (art_conn >= 0) {
+          art_state = CONN_CONNECTING;
+        } else {
+          // No free connection, for example during a token refresh
+          art_retry_ms = now_ms + 1000;
+          spotify_art_retry();
+        }
+      }
     }
 
     // Get an access token when there is none or it is about to expire

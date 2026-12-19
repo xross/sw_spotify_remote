@@ -19,5 +19,6 @@ cc -std=c99 -Wall -Wextra -Werror -I"$out" -I"$here/stubs" -I"$src" -I"$here/../
 # Render the screen layouts as PPM images in $out, checking that redrawing
 # only the progress rows matches a full redraw
 cc -std=c99 -Wall -Wextra -Werror -I"$here/stubs" -I"$src" \
-   -o "$out/render_screen" "$here/render_screen.c" "$src/screen.c" "$src/fonts.c"
+   -o "$out/render_screen" "$here/render_screen.c" "$src/screen.c" "$src/fonts.c" \
+   "$here/stubs/art_stub.c"
 "$out/render_screen" "$out"

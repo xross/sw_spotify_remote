@@ -7,7 +7,7 @@ sw_spotify_remote: Spotify remote
 :vendor: XMOS
 :version: 0.1.0
 :scope: Example
-:description: Spotify remote over WiFi for the XK-EVK-XU316
+:description: Spotify remote with a now-playing display, over WiFi, for the XK-EVK-XU316
 :category: Networking
 :keywords: Spotify, WiFi, TLS, HTTPS, OAuth
 :hardware: XK-EVK-XU316
@@ -25,7 +25,7 @@ whichever device is active (phone, computer, speaker); this is a remote control.
 Features
 ********
 
-* Shows the track or episode playing, artist, album, play state and progress on an SPI LCD
+* Shows the album art, track or episode, artist, album, play state and progress on an SPI LCD
   (ILI9341 240 x 320, or ST7789 240 x 240), polled every 5 s on a kept-alive HTTPS connection
 * Button 0: play/pause. Button 1: next track; hold for 1 s: previous track
 * OAuth Authorization Code with PKCE: no client secret on the device, only a refresh token
@@ -39,7 +39,7 @@ Known issues
   it is reset, then falls back to the one it was built with; run ``tools/spotify_auth.py`` again
   if that one has been revoked.
 * Spotify Premium is needed for the playback control endpoints.
-* No album art on the display yet; its URL is printed over xSCOPE.
+* Album art must be a baseline JPEG of at most 80 KB; Spotify's 300 x 300 images are.
 
 ****************
 Required tools
@@ -54,6 +54,7 @@ Required libraries (dependencies)
 
 * `lib_lcd <https://www.github.com/xross/lib_lcd>`_ (``feature/spi_lcd`` branch) and
   `lib_spi <https://www.github.com/xmos/lib_spi>`_
+* `lib_jpeg <https://www.github.com/xmos/lib_jpeg>`_ (decoder from the ``xross`` fork)
 * `lib_tls <https://www.github.com/xross/lib_tls>`_
 * `lib_mbedtls <https://www.github.com/xross/lib_mbedtls>`_
 * `lib_wifi <https://www.github.com/xross/lib_wifi>`_

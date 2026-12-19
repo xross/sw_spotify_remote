@@ -22,12 +22,16 @@ typedef struct {
   int playing;
   unsigned progress_ms;
   unsigned duration_ms;
+  unsigned art_seq;               // Album art (art.c) to show, 0 for none
 } screen_state_t;
 
 /** Render rows [y0, y0 + rows) of a width x height screen into band:
  *  width * rows RGB565 pixels, each most significant byte first. */
 void screen_render(REFERENCE_PARAM(const screen_state_t, state), unsigned width, unsigned height,
                    unsigned y0, unsigned rows, uint8_t band[]);
+
+/** Size of the (square) album art for a screen width. */
+unsigned screen_art_size(unsigned width);
 
 /** The rows holding the progress bar, times and play state, which change
  *  every second while playing. */

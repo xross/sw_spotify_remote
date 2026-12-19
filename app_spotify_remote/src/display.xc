@@ -11,6 +11,7 @@
 #include <xs1.h>
 #include "lcd_spi.h"
 #include "screen.h"
+#include "art.h"
 #include "spotify_app.h"
 
 #define DEBUG_UNIT APP
@@ -59,6 +60,7 @@ void display(server interface display_if i_display, client spi_master_if spi, ou
   timer tmr;
   unsigned t, last;         // last: timer value the progress was advanced to
   unsigned progress_rows_y0, progress_rows;
+  int force_redraw = 0;
 
   lcd_spi_init(spi, p_ctrl, lcd, lcd_config, LCD_ROTATION);
   debug_printf("Display: %u x %u\n", lcd_spi_width(lcd), lcd_spi_height(lcd));
@@ -79,6 +81,19 @@ void display(server interface display_if i_display, client spi_master_if spi, ou
         tmr :> last;
         break;
 
+      // Decoded before returning, so spotify_app() keeps the download
+      // until it is done with
+      case i_display.art_ready():
+        timer dt;
+        unsigned d0, d1;
+        dt :> d0;
+        if (art_decode(screen_art_size(lcd_spi_width(lcd))) == 0) {
+          dt :> d1;
+          debug_printf("Art: decoded in %u ms\n", (d1 - d0) / XS1_TIMER_KHZ);
+          force_redraw = 1;
+        }
+        break;
+
       case tmr when timerafter(t + XS1_TIMER_HZ / 4) :> t:
         break;
     }
@@ -95,7 +110,8 @@ void display(server interface display_if i_display, client spi_master_if spi, ou
     }
     const screen_state_t now = state;
 
-    if (!same_text(now, shown)) {
+    if (force_redraw || !same_text(now, shown) || now.art_seq != shown.art_seq) {
+      force_redraw = 0;
       shown = now;
       draw_rows(spi, p_ctrl, lcd, shown, 0, lcd_spi_height(lcd));
     } else if (now.playing != shown.playing || now.progress_ms / 1000 != shown.progress_ms / 1000) {

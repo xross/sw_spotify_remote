@@ -38,6 +38,7 @@
 /* Response parsers: one for the token connection, one for the API */
 #define SPOTIFY_RESP_TOKEN       0
 #define SPOTIFY_RESP_API         1
+#define SPOTIFY_RESP_ART         2
 
 void spotify_init(void);
 
@@ -60,6 +61,18 @@ unsigned spotify_toggle_play(unsigned now_ms);
 void spotify_set_status(const char status[]);
 unsigned spotify_screen_version(void);
 void spotify_get_screen(REFERENCE_PARAM(screen_state_t, state), unsigned now_ms);
+
+/* Album art: when the image changes, spotify_app() downloads it
+ * (spotify_art_start(), connect to the host, spotify_art_request(), then
+ * spotify_art_result()) and the display decodes it (art.c). */
+int spotify_art_wanted(void);
+unsigned spotify_art_start(char host[], unsigned host_max);   // Host name length, or 0
+unsigned spotify_art_request(uint8_t request[], unsigned max_len);
+void spotify_art_retry(void);     // The download failed: try again later
+int spotify_art_result(void);     // Non-zero if an image is ready for the display
+#ifndef __XC__
+const uint8_t *spotify_art_jpeg(unsigned *len, unsigned *seq);
+#endif
 
 /* Non-zero while waiting for Spotify to report the state of the last
  * play/pause command: poll more often. */

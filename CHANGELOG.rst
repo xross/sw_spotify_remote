@@ -11,6 +11,8 @@ sw_spotify_remote change log
     writes spotify_credentials.h
   * ADDED: Now-playing screen on an SPI LCD (ILI9341 or ST7789) with lib_lcd,
     using Spleen fonts (tools/bdf_to_c.py)
+  * ADDED: Album art on the display, downloaded from Spotify's image server and
+    decoded with lib_jpeg
   * ADDED: Host tests of the HTTP parser and play/pause logic, and renders of
     the screen layouts (tests/host)
 
@@ -21,6 +23,8 @@ sw_spotify_remote change log
     - Spleen: Added dependency 2.3.0 (submodule)
 
     - lib_logging: Added dependency 3.4.0
+
+    - lib_jpeg: Added dependency (xross, b515df3)
 
     - lib_lcd: Added dependency (xross, feature/spi_lcd)
 

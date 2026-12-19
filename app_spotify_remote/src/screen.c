@@ -3,6 +3,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include "art.h"
 #include "fonts.h"
 #include "screen.h"
 
@@ -14,15 +15,18 @@
 #define COLOUR_ALBUM    RGB565(130, 130, 130)
 #define COLOUR_ACCENT   RGB565(30, 215, 96)     // Spotify green
 #define COLOUR_BAR      RGB565(70, 70, 70)
+#define COLOUR_NO_ART   RGB565(40, 40, 40)
 
 /* Layout */
 #define MARGIN          8
 #define HEADER_Y        6
-#define TITLE_Y         32
-#define TITLE_LINES     2
-#define TITLE_GAP       2
-#define ARTIST_Y        (TITLE_Y + TITLE_LINES * (24 + TITLE_GAP) + 8)
-#define ALBUM_Y         (ARTIST_Y + 20)
+#define TOP_Y           28          // Art, and the title beside it
+#define GAP             8           // Between the art and the text
+#define TITLE_LINE      26          // Height of a title line
+#define TITLE_MAX_LINES 3           // Leaves room for the artist and album
+#define WIDE_ART        150         // Art size when the screen is at least WIDE_MIN wide
+#define NARROW_ART      96
+#define WIDE_MIN        300
 #define BAR_FROM_BOTTOM 44          // Progress bar position from the bottom
 #define BAR_HEIGHT      4
 #define TIME_FROM_BOTTOM 32         // Times
@@ -207,40 +211,91 @@ void screen_progress_rows(unsigned height, unsigned *y0, unsigned *rows)
   *rows = BAR_FROM_BOTTOM - TIME_FROM_BOTTOM + 16 + 2;
 }
 
+unsigned screen_art_size(unsigned width)
+{
+  return width >= WIDE_MIN ? WIDE_ART : NARROW_ART;
+}
+
+static void draw_art(const band_t *b, int x, int y, unsigned size, unsigned seq)
+{
+  const uint8_t *art = seq != 0 ? art_pixels(seq, size) : NULL;
+  if (art == NULL) {
+    fill(b, x, y, (int)size, (int)size, COLOUR_NO_ART);
+    return;
+  }
+  for (int row = 0; row < (int)size; row++) {
+    const int py = y + row;
+    if (py >= b->y0 && py < b->y0 + b->rows) {
+      memcpy(b->pixels + ((unsigned)(py - b->y0) * b->width + (unsigned)x) * 2,
+             art + (unsigned)row * size * 2, size * 2);
+    }
+  }
+}
+
+/* Draw up to max_lines of text, wrapped at max_chars; the last line ends
+ * with an ellipsis if the text is longer. Returns the lines used. */
+static int draw_wrapped(const band_t *b, int x, int y, const font_t *f, int line_height,
+                        const char *text, unsigned max_chars, int max_lines, uint16_t colour)
+{
+  int lines = 0;
+  for (const char *line = text; *line && lines < max_lines; lines++) {
+    const char *next = NULL;
+    const char *end = (lines == max_lines - 1) ? NULL : wrap(line, max_chars, &next);
+    draw_text(b, x, y + lines * line_height, f, line, end, max_chars, colour);
+    if (end == NULL) {
+      return lines + 1;
+    }
+    line = next;
+  }
+  return lines;
+}
+
 void screen_render(const screen_state_t *state, unsigned width, unsigned height,
                    unsigned y0, unsigned rows, uint8_t band[])
 {
   const band_t b = {band, width, (int)y0, (int)rows};
   const int w = (int)width, h = (int)height;
-  const unsigned small_chars = (width - 2 * MARGIN) / font_small.width;
-  const unsigned large_chars = (width - 2 * MARGIN) / font_large.width;
+  const unsigned full_small = (width - 2 * MARGIN) / font_small.width;
+  const unsigned full_large = (width - 2 * MARGIN) / font_large.width;
 
   fill(&b, 0, (int)y0, w, (int)rows, COLOUR_BG);
 
-  draw_text(&b, MARGIN, HEADER_Y, &font_small, "Spotify", NULL, small_chars, COLOUR_ACCENT);
+  draw_text(&b, MARGIN, HEADER_Y, &font_small, "Spotify", NULL, full_small, COLOUR_ACCENT);
 
   if (state->title[0] == '\0') {
-    const char *next;
-    const char *end = wrap(state->status, large_chars, &next);
-    draw_text(&b, MARGIN, TITLE_Y, &font_large, state->status, end, large_chars, COLOUR_TITLE);
-    draw_text(&b, MARGIN, TITLE_Y + 24 + TITLE_GAP, &font_large, next, NULL, large_chars, COLOUR_TITLE);
+    (void)draw_wrapped(&b, MARGIN, TOP_Y, &font_large, TITLE_LINE, state->status, full_large, 3,
+                       COLOUR_TITLE);
     return;
   }
 
-  // Title on up to two lines, then artist and album
-  const char *line = state->title;
-  for (int i = 0; i < TITLE_LINES && *line; i++) {
-    const char *next;
-    const char *end = (i == TITLE_LINES - 1) ? NULL : wrap(line, large_chars, &next);
-    draw_text(&b, MARGIN, TITLE_Y + i * (24 + TITLE_GAP), &font_large, line, end, large_chars,
-              COLOUR_TITLE);
-    if (end == NULL) {
-      break;
-    }
-    line = next;
+  // Art on the left, the title beside it. On a wide screen the artist and
+  // album follow the title; on a narrow one they go below the art.
+  const unsigned art = screen_art_size(width);
+  const int wide = width >= WIDE_MIN;
+  const int text_x = MARGIN + (int)art + GAP;
+  const unsigned text_w = width - (unsigned)text_x - MARGIN;
+  draw_art(&b, MARGIN, TOP_Y, art, state->art_seq);
+
+  const int title_lines = draw_wrapped(&b, text_x, TOP_Y, &font_large, TITLE_LINE, state->title,
+                                       text_w / font_large.width, TITLE_MAX_LINES, COLOUR_TITLE);
+  int meta_x, meta_y;
+  unsigned meta_chars;
+  int meta_lines;
+  if (wide) {
+    meta_x = text_x;
+    meta_y = TOP_Y + title_lines * TITLE_LINE + 6;
+    meta_chars = text_w / font_small.width;
+    meta_lines = 2;     // Each of artist and album may wrap once
+  } else {
+    meta_x = MARGIN;
+    meta_y = TOP_Y + (int)art + GAP;
+    meta_chars = full_small;
+    meta_lines = 1;
   }
-  draw_text(&b, MARGIN, ARTIST_Y, &font_small, state->artist, NULL, small_chars, COLOUR_ARTIST);
-  draw_text(&b, MARGIN, ALBUM_Y, &font_small, state->album, NULL, small_chars, COLOUR_ALBUM);
+  const int artist_lines = draw_wrapped(&b, meta_x, meta_y, &font_small, 18, state->artist,
+                                        meta_chars, meta_lines, COLOUR_ARTIST);
+  (void)draw_wrapped(&b, meta_x, meta_y + artist_lines * 18 + 4, &font_small, 18, state->album,
+                     meta_chars, meta_lines, COLOUR_ALBUM);
 
   // Progress bar
   const int bar_w = w - 2 * MARGIN;
