@@ -23,5 +23,6 @@ the access limitation and any material verification gaps.
 - lib_logging 3.4.0 `debug_printf()` overflows its 130-byte stack buffer
   when the `%s` strings of one call add up to more than that: print at most
   one long string per call.
-- Functions that call into lib_tls or Mbed TLS need generous stack; see the
-  `#pragma stackfunction` notes in lib_tls.
+- The compiler calculates the stack of the code that calls Mbed TLS. A
+  function given to Mbed TLS as a callback must be in the function pointer
+  group of its pointer; see "Stack size" in the lib_mbedtls user guide.
