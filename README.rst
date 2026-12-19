@@ -71,7 +71,17 @@ Required libraries (dependencies)
 Quick start
 ***********
 
-#. Clone with ``git clone --recursive`` (or run ``git submodule update --init``).
+#. Clone into an empty directory, which becomes the sandbox::
+
+     mkdir sandbox
+     cd sandbox
+     git clone --recursive git@github.com:xross/sw_spotify_remote.git
+
+   ``--recursive`` (or ``git submodule update --init``) fetches only this repository's own
+   submodules, jsmn and Spleen. The libraries are fetched by the build: the first ``cmake`` run
+   (see below) clones each library in ``deps.cmake``, and the libraries they depend on, into the
+   sandbox next to ``sw_spotify_remote``. It clones them from GitHub over SSH
+   (``git@github.com:``), so a GitHub account with an SSH key is needed.
 
 #. In the `Spotify Developer Dashboard <https://developer.spotify.com/dashboard>`_, create an app
    with the *Web API*, and add the Redirect URI ``http://127.0.0.1:8888/callback``. Note its
@@ -124,7 +134,8 @@ Quick start
    The chip select port also drives the codec reset (X1D09) high, so the onboard codec cannot be
    used with this wiring.
 
-#. Build. ``-DSPOTIFY_DISPLAY=ST7789`` selects a 240 x 240 ST7789 panel instead of an ILI9341::
+#. Build from ``sw_spotify_remote``. The first ``cmake`` run fetches the libraries.
+   ``-DSPOTIFY_DISPLAY=ST7789`` selects a 240 x 240 ST7789 panel instead of an ILI9341::
 
      cmake -G "Unix Makefiles" -B build
      xmake -C build
