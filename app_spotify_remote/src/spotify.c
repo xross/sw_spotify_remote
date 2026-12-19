@@ -489,8 +489,12 @@ static void handle_now_playing(unsigned now_ms)
   if (strcmp(id, track_id) != 0) {
     strcpy(track_id, id);
     is_playing = playing;
-    debug_printf("\n>>> %s\n    %s - %s\n    %s / %s  %s\n", name, artist, album, pos, dur,
-                 playing ? "playing" : "paused");
+    // One string per debug_printf(): lib_logging 3.4.0 overflows its 130-byte
+    // buffer when the strings of one call add up to more than that
+    debug_printf("\n>>> %s\n", name);
+    debug_printf("    %s\n", artist);
+    debug_printf("    %s\n", album);
+    debug_printf("    %s / %s  %s\n", pos, dur, playing ? "playing" : "paused");
     if (image[0] != '\0') {
       debug_printf("    Album art: %s\n", image);
     }
@@ -534,7 +538,8 @@ int spotify_api_result(unsigned req, unsigned now_ms)
       debug_printf(">>> already %s\n", req == SPOTIFY_REQ_PLAY ? "playing" : "paused");
       return SPOTIFY_API_OK;
     }
-    debug_printf("Spotify: HTTP %d %s %s\n", r->status, message, reason);
+    debug_printf("Spotify: HTTP %d %s\n", r->status, message);
+    debug_printf("Spotify: reason %s\n", reason);
     if (strcmp(reason, "NO_ACTIVE_DEVICE") == 0) {
       debug_printf("Spotify: no active device. Start playing on a phone, computer or speaker first.\n");
       spotify_set_status("No active device");

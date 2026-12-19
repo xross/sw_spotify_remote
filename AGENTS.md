@@ -20,5 +20,8 @@ the access limitation and any material verification gaps.
   and refuses play when playing (or pause when paused) with 403
   "Restriction violated". `spotify.c` keeps the requested state while
   confirming it and treats that 403 as success; keep both behaviours.
+- lib_logging 3.4.0 `debug_printf()` overflows its 130-byte stack buffer
+  when the `%s` strings of one call add up to more than that: print at most
+  one long string per call.
 - Functions that call into lib_tls or Mbed TLS need generous stack; see the
   `#pragma stackfunction` notes in lib_tls.
