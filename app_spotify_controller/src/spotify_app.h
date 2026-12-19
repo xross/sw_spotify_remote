@@ -1,0 +1,28 @@
+// Copyright 2026 XMOS LIMITED.
+// This Software is subject to the terms of the XMOS Public Licence: Version 1.
+#ifndef SPOTIFY_APP_H_
+#define SPOTIFY_APP_H_
+
+#include "tls.h"
+#include "wifi.h"
+
+/* Response states, the same values as in http_response.h */
+#define HTTP_INCOMPLETE_RESPONSE  (0)
+#define HTTP_COMPLETE_RESPONSE    (1)
+
+/* Button commands sent from buttons() to spotify_app() */
+#define BUTTON_PLAY_PAUSE   (1)
+#define BUTTON_NEXT         (2)
+#define BUTTON_PREVIOUS     (3)
+
+/** Read the XK-EVK-XU316 buttons: button 0 is play/pause, button 1 is next,
+ *  and holding button 1 for a second is previous. */
+void buttons(in port p_buttons, chanend c_buttons);
+
+/** The Spotify controller. */
+void spotify_app(client tls_if i_tls, chanend c_buttons);
+
+/** Connect to WiFi, and reconnect when the connection is lost. */
+void wifi_app(client wifi_ctrl_if i_wifi);
+
+#endif // SPOTIFY_APP_H_

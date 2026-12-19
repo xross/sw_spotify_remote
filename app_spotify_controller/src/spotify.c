@@ -1,0 +1,443 @@
+// Copyright 2026 XMOS LIMITED.
+// This Software is subject to the terms of the XMOS Public Licence: Version 1.
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define JSMN_STATIC
+#include "jsmn.h"
+
+#include "http_response.h"
+#include "spotify.h"
+#include "spotify_credentials.h"
+
+#define DEBUG_UNIT APP
+#include "debug_print.h"
+
+#if !defined(SPOTIFY_CLIENT_ID) || !defined(SPOTIFY_REFRESH_TOKEN)
+#error "spotify_credentials.h must define SPOTIFY_CLIENT_ID and SPOTIFY_REFRESH_TOKEN"
+#endif
+
+#define TOKEN_MAX            (512)
+#define TOKEN_MARGIN_S       (120)     // Refresh this long before the token expires
+#define BODY_MAX             (12 * 1024)
+#define JSON_TOKENS          (600)
+#define TEXT_MAX             (96)
+
+static char refresh_token[TOKEN_MAX] = SPOTIFY_REFRESH_TOKEN;
+static char access_token[TOKEN_MAX];
+static unsigned access_expiry_s;
+static int have_access_token;
+static unsigned retry_after_s;
+
+static char body[2][BODY_MAX];
+static http_response_t response[2];
+static jsmntok_t json[JSON_TOKENS];
+
+/* Playback state, to report changes */
+static int is_playing;
+static char track_id[TEXT_MAX];
+
+/*
+ * JSON helpers (jsmn)
+ */
+
+/* Index of the token after token i and all its children. */
+static int json_skip(const jsmntok_t *t, int n, int i)
+{
+  int pending = 1;
+  while (pending > 0 && i < n) {
+    if (t[i].type == JSMN_OBJECT) {
+      pending += 2 * t[i].size;   // Keys and values
+    } else if (t[i].type == JSMN_ARRAY) {
+      pending += t[i].size;
+    }
+    pending--;
+    i++;
+  }
+  return i;
+}
+
+/* Index of the value of key in the object at token obj, or -1. */
+static int json_get(const char *js, const jsmntok_t *t, int n, int obj, const char *key)
+{
+  if (obj < 0 || obj >= n || t[obj].type != JSMN_OBJECT) {
+    return -1;
+  }
+  const size_t key_len = strlen(key);
+  int i = obj + 1;
+  for (int k = 0; k < t[obj].size && i < n; k++) {
+    const jsmntok_t *kt = &t[i];
+    if (kt->type == JSMN_STRING && (size_t)(kt->end - kt->start) == key_len &&
+        strncmp(js + kt->start, key, key_len) == 0) {
+      return i + 1;
+    }
+    i = json_skip(t, n, i + 1);   // Skip the value
+  }
+  return -1;
+}
+
+/* Index of element idx of the array at token arr, or -1. */
+static int json_index(const jsmntok_t *t, int n, int arr, int idx)
+{
+  if (arr < 0 || arr >= n || t[arr].type != JSMN_ARRAY || idx >= t[arr].size) {
+    return -1;
+  }
+  int i = arr + 1;
+  while (idx-- > 0) {
+    i = json_skip(t, n, i);
+  }
+  return i;
+}
+
+/* Copy a string value, decoding escapes (\uXXXX to UTF-8). */
+static void json_string(const char *js, const jsmntok_t *t, int i, char *out, unsigned max)
+{
+  unsigned o = 0;
+  out[0] = '\0';
+  if (i < 0 || t[i].type != JSMN_STRING) {
+    return;
+  }
+  for (int p = t[i].start; p < t[i].end && o + 4 < max; p++) {
+    char c = js[p];
+    if (c == '\\' && p + 1 < t[i].end) {
+      c = js[++p];
+      switch (c) {
+        case 'n': c = '\n'; break;
+        case 't': c = '\t'; break;
+        case 'r': c = '\r'; break;
+        case 'b': c = '\b'; break;
+        case 'f': c = '\f'; break;
+        case 'u':
+          if (p + 4 < t[i].end) {
+            char hex[5];
+            memcpy(hex, js + p + 1, 4);
+            hex[4] = '\0';
+            const unsigned u = (unsigned)strtoul(hex, NULL, 16);
+            p += 4;
+            if (u < 0x80) {
+              out[o++] = (char)u;
+            } else if (u < 0x800) {
+              out[o++] = (char)(0xC0 | (u >> 6));
+              out[o++] = (char)(0x80 | (u & 0x3F));
+            } else {
+              out[o++] = (char)(0xE0 | (u >> 12));
+              out[o++] = (char)(0x80 | ((u >> 6) & 0x3F));
+              out[o++] = (char)(0x80 | (u & 0x3F));
+            }
+          }
+          continue;
+        default: break;   // \" \\ \/
+      }
+    }
+    out[o++] = c;
+  }
+  out[o] = '\0';
+}
+
+static long json_long(const char *js, const jsmntok_t *t, int i)
+{
+  if (i < 0 || t[i].type != JSMN_PRIMITIVE) {
+    return 0;
+  }
+  return strtol(js + t[i].start, NULL, 10);
+}
+
+static int json_bool(const char *js, const jsmntok_t *t, int i)
+{
+  return i >= 0 && t[i].type == JSMN_PRIMITIVE && js[t[i].start] == 't';
+}
+
+static int json_parse(const char *js, unsigned len)
+{
+  jsmn_parser parser;
+  jsmn_init(&parser);
+  const int n = jsmn_parse(&parser, js, len, json, JSON_TOKENS);
+  if (n < 1 || json[0].type != JSMN_OBJECT) {
+    debug_printf("Spotify: cannot parse JSON (%d)\n", n);
+    return -1;
+  }
+  return n;
+}
+
+/*
+ * Requests
+ */
+static unsigned url_encode(char *out, unsigned max, const char *in)
+{
+  static const char hex[] = "0123456789ABCDEF";
+  unsigned o = 0;
+  for (; *in && o + 4 < max; in++) {
+    const unsigned char c = (unsigned char)*in;
+    if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+        c == '-' || c == '_' || c == '.' || c == '~') {
+      out[o++] = (char)c;
+    } else {
+      out[o++] = '%';
+      out[o++] = hex[c >> 4];
+      out[o++] = hex[c & 15];
+    }
+  }
+  out[o] = '\0';
+  return o;
+}
+
+void spotify_init(void)
+{
+  have_access_token = 0;
+  is_playing = 0;
+  track_id[0] = '\0';
+}
+
+int spotify_have_token(unsigned now_s)
+{
+  return have_access_token && (int)(access_expiry_s - now_s) > TOKEN_MARGIN_S;
+}
+
+void spotify_clear_token(void)
+{
+  have_access_token = 0;
+}
+
+unsigned spotify_token_request(uint8_t request[], unsigned max_len)
+{
+  char form[TOKEN_MAX + 128];
+  char encoded[TOKEN_MAX * 3];
+  url_encode(encoded, sizeof(encoded), refresh_token);
+  const int form_len = snprintf(form, sizeof(form),
+                                "grant_type=refresh_token&refresh_token=%s&client_id=%s",
+                                encoded, SPOTIFY_CLIENT_ID);
+  const int n = snprintf((char *)request, max_len,
+                         "POST /api/token HTTP/1.1\r\n"
+                         "Host: " SPOTIFY_ACCOUNTS_HOST "\r\n"
+                         "Content-Type: application/x-www-form-urlencoded\r\n"
+                         "Content-Length: %d\r\n"
+                         "Connection: close\r\n"
+                         "\r\n"
+                         "%s",
+                         form_len, form);
+  return (n > 0 && (unsigned)n < max_len) ? (unsigned)n : 0;
+}
+
+unsigned spotify_api_request(unsigned req, uint8_t request[], unsigned max_len)
+{
+  const char *method = "GET";
+  const char *path = "/v1/me/player/currently-playing?market=from_token&additional_types=track,episode";
+  switch (req) {
+    case SPOTIFY_REQ_PLAY:     method = "PUT";  path = "/v1/me/player/play"; break;
+    case SPOTIFY_REQ_PAUSE:    method = "PUT";  path = "/v1/me/player/pause"; break;
+    case SPOTIFY_REQ_NEXT:     method = "POST"; path = "/v1/me/player/next"; break;
+    case SPOTIFY_REQ_PREVIOUS: method = "POST"; path = "/v1/me/player/previous"; break;
+    default: break;
+  }
+  const int has_body = (req != SPOTIFY_REQ_NOW_PLAYING);
+  const int n = snprintf((char *)request, max_len,
+                         "%s %s HTTP/1.1\r\n"
+                         "Host: " SPOTIFY_API_HOST "\r\n"
+                         "Authorization: Bearer %s\r\n"
+                         "%s"
+                         "\r\n",
+                         method, path, access_token,
+                         has_body ? "Content-Length: 0\r\n" : "");
+  return (n > 0 && (unsigned)n < max_len) ? (unsigned)n : 0;
+}
+
+/*
+ * Responses
+ */
+void spotify_response_start(unsigned which)
+{
+  http_response_init(&response[which], body[which], BODY_MAX);
+}
+
+int spotify_response_feed(unsigned which, const uint8_t data[], unsigned len)
+{
+  return http_response_feed(&response[which], data, len);
+}
+
+int spotify_response_eof(unsigned which)
+{
+  return http_response_eof(&response[which]);
+}
+
+int spotify_response_keep_alive(unsigned which)
+{
+  return response[which].keep_alive;
+}
+
+unsigned spotify_retry_after(void)
+{
+  return retry_after_s;
+}
+
+int spotify_is_playing(void)
+{
+  return is_playing;
+}
+
+/* Print the "error" field of an API error response */
+static void print_api_error(int status, const char *js, unsigned len)
+{
+  char message[TEXT_MAX] = "";
+  char reason[TEXT_MAX] = "";
+  const int n = len > 0 ? json_parse(js, len) : -1;
+  if (n > 0) {
+    const int err = json_get(js, json, n, 0, "error");
+    json_string(js, json, json_get(js, json, n, err, "message"), message, sizeof(message));
+    json_string(js, json, json_get(js, json, n, err, "reason"), reason, sizeof(reason));
+  }
+  debug_printf("Spotify: HTTP %d %s %s\n", status, message, reason);
+  if (strcmp(reason, "NO_ACTIVE_DEVICE") == 0) {
+    debug_printf("Spotify: no active device. Start playing on a phone, computer or speaker first.\n");
+  }
+}
+
+int spotify_token_result(unsigned now_s)
+{
+  const http_response_t *r = &response[SPOTIFY_RESP_TOKEN];
+  const char *js = body[SPOTIFY_RESP_TOKEN];
+  char error[TEXT_MAX] = "";
+
+  if (r->status == 429 || r->status >= 500 || r->status == 0) {
+    debug_printf("Spotify: token request failed (HTTP %d), will retry\n", r->status);
+    return SPOTIFY_TOKEN_RETRY;
+  }
+  const int n = json_parse(js, r->body_len);
+  if (n < 0) {
+    return SPOTIFY_TOKEN_RETRY;
+  }
+  if (r->status != 200) {
+    json_string(js, json, json_get(js, json, n, 0, "error"), error, sizeof(error));
+    debug_printf("Spotify: token request refused (HTTP %d, %s)\n", r->status, error);
+    if (strcmp(error, "invalid_client") == 0) {
+      debug_printf("Spotify: check SPOTIFY_CLIENT_ID in spotify_credentials.h\n");
+      return SPOTIFY_TOKEN_BAD_CLIENT;
+    }
+    debug_printf("Spotify: authorise again with tools/spotify_auth.py\n");
+    return SPOTIFY_TOKEN_REAUTH;
+  }
+
+  json_string(js, json, json_get(js, json, n, 0, "access_token"), access_token, sizeof(access_token));
+  const long expires_in = json_long(js, json, json_get(js, json, n, 0, "expires_in"));
+  if (access_token[0] == '\0' || expires_in <= 0) {
+    debug_printf("Spotify: token response without an access token\n");
+    return SPOTIFY_TOKEN_RETRY;
+  }
+  have_access_token = 1;
+  access_expiry_s = now_s + (unsigned)expires_in;
+
+  // Spotify may replace the refresh token: the old one then stops working
+  char new_refresh[TOKEN_MAX];
+  json_string(js, json, json_get(js, json, n, 0, "refresh_token"), new_refresh, sizeof(new_refresh));
+  if (new_refresh[0] != '\0' && strcmp(new_refresh, refresh_token) != 0) {
+    strcpy(refresh_token, new_refresh);
+    debug_printf("Spotify: refresh token replaced (kept in RAM only)\n");
+  }
+  debug_printf("Spotify: access token valid for %d s\n", (int)expires_in);
+  return SPOTIFY_TOKEN_OK;
+}
+
+static void format_time(char *out, unsigned max, long ms)
+{
+  const long s = ms / 1000;
+  snprintf(out, max, "%ld:%02ld", s / 60, s % 60);
+}
+
+static void handle_now_playing(void)
+{
+  const http_response_t *r = &response[SPOTIFY_RESP_API];
+  const char *js = body[SPOTIFY_RESP_API];
+
+  if (r->status == 204 || r->body_len == 0) {
+    if (track_id[0] != '\0' || is_playing) {
+      debug_printf("Spotify: nothing playing\n");
+    }
+    track_id[0] = '\0';
+    is_playing = 0;
+    return;
+  }
+  if (r->body_truncated) {
+    debug_printf("Spotify: response of %d bytes truncated\n", (int)r->body_received);
+  }
+  const int n = json_parse(js, r->body_len);
+  if (n < 0) {
+    return;
+  }
+
+  const int item = json_get(js, json, n, 0, "item");
+  const int playing = json_bool(js, json, json_get(js, json, n, 0, "is_playing"));
+  const long progress = json_long(js, json, json_get(js, json, n, 0, "progress_ms"));
+  char id[TEXT_MAX], name[TEXT_MAX], artist[TEXT_MAX], album[TEXT_MAX], image[160];
+  char pos[16], dur[16];
+
+  json_string(js, json, json_get(js, json, n, item, "id"), id, sizeof(id));
+  json_string(js, json, json_get(js, json, n, item, "name"), name, sizeof(name));
+  const long duration = json_long(js, json, json_get(js, json, n, item, "duration_ms"));
+
+  // Track: artists[0].name and album; episode: show.name
+  const int artists = json_get(js, json, n, item, "artists");
+  int album_obj = json_get(js, json, n, item, "album");
+  if (artists >= 0) {
+    json_string(js, json, json_get(js, json, n, json_index(json, n, artists, 0), "name"),
+                artist, sizeof(artist));
+  } else {
+    album_obj = json_get(js, json, n, item, "show");
+    artist[0] = '\0';
+  }
+  json_string(js, json, json_get(js, json, n, album_obj, "name"), album, sizeof(album));
+
+  // Smallest album image (the last in the list), for a small display
+  const int images = json_get(js, json, n, album_obj, "images");
+  image[0] = '\0';
+  if (images >= 0 && json[images].size > 0) {
+    const int img = json_index(json, n, images, json[images].size - 1);
+    json_string(js, json, json_get(js, json, n, img, "url"), image, sizeof(image));
+  }
+
+  format_time(pos, sizeof(pos), progress);
+  format_time(dur, sizeof(dur), duration);
+
+  if (strcmp(id, track_id) != 0) {
+    strcpy(track_id, id);
+    is_playing = playing;
+    debug_printf("\n>>> %s\n    %s - %s\n    %s / %s  %s\n", name, artist, album, pos, dur,
+                 playing ? "playing" : "paused");
+    if (image[0] != '\0') {
+      debug_printf("    Album art: %s\n", image);
+    }
+  } else if (playing != is_playing) {
+    is_playing = playing;
+    debug_printf(">>> %s at %s\n", playing ? "playing" : "paused", pos);
+  }
+}
+
+int spotify_api_result(unsigned req)
+{
+  const http_response_t *r = &response[SPOTIFY_RESP_API];
+  retry_after_s = 0;
+
+  if (r->status == 401) {
+    have_access_token = 0;
+    return SPOTIFY_API_UNAUTHORIZED;
+  }
+  if (r->status == 429 || r->status >= 500) {
+    retry_after_s = r->retry_after > 0 ? r->retry_after : 10;
+    debug_printf("Spotify: HTTP %d, waiting %d s\n", r->status, retry_after_s);
+    return SPOTIFY_API_RETRY;
+  }
+  if (r->status < 200 || r->status >= 300) {
+    print_api_error(r->status, body[SPOTIFY_RESP_API], r->body_len);
+    return SPOTIFY_API_FAILED;
+  }
+
+  switch (req) {
+    case SPOTIFY_REQ_NOW_PLAYING: handle_now_playing(); break;
+    case SPOTIFY_REQ_PLAY:        is_playing = 1; debug_printf(">>> play\n"); break;
+    case SPOTIFY_REQ_PAUSE:       is_playing = 0; debug_printf(">>> pause\n"); break;
+    case SPOTIFY_REQ_NEXT:        debug_printf(">>> next\n"); break;
+    case SPOTIFY_REQ_PREVIOUS:    debug_printf(">>> previous\n"); break;
+    default: break;
+  }
+  return SPOTIFY_API_OK;
+}

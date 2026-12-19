@@ -1,0 +1,27 @@
+sw_spotify_controller change log
+================================
+
+0.1.0
+-----
+
+  * ADDED: app_spotify_controller for XK-EVK-XU316: shows what is playing on
+    Spotify and controls playback (play/pause, next, previous) from the
+    buttons, over WiFi and TLS
+  * ADDED: tools/spotify_auth.py: authorises the controller (OAuth PKCE) and
+    writes spotify_credentials.h
+
+  * Changes to dependencies:
+
+    - jsmn: Added dependency 1.1.0 (submodule)
+
+    - lib_logging: Added dependency 3.4.0
+
+    - lib_mbedtls: Added dependency (xross, main)
+
+    - lib_tls: Added dependency (xross, main)
+
+    - lib_wifi: Added dependency (xross, feature/wf200_xk_evk_xu316)
+
+    - lib_xassert: Added dependency 4.3.2
+
+    - lib_xtcp: Added dependency (xross, fix/tcp-client-socket-arg)

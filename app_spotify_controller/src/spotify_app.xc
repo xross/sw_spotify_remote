@@ -1,0 +1,245 @@
+// Copyright 2026 XMOS LIMITED.
+// This Software is subject to the terms of the XMOS Public Licence: Version 1.
+
+/*
+ * Spotify controller task.
+ *
+ * Gets an access token from the refresh token, then polls the currently
+ * playing item every POLL_S seconds on a kept-alive connection to the Web
+ * API, and sends play/pause/next/previous commands from the buttons.
+ */
+
+#include <xs1.h>
+#include <string.h>
+
+#include "tls.h"
+#include "spotify.h"
+#include "spotify_app.h"
+
+#define DEBUG_UNIT APP
+#include "debug_print.h"
+
+#define POLL_S              (5)
+#define RETRY_S             (10)
+#define REQUEST_MAX         (1024)
+#define RECV_CHUNK          (512)
+#define HTTPS_PORT          (443)
+#define NO_REQUEST          (-1)
+
+typedef enum {
+  CONN_DOWN = 0,
+  CONN_CONNECTING,
+  CONN_IDLE,          // Connected, no request in progress
+  CONN_BUSY           // Request sent, waiting for the response
+} conn_state_t;
+
+static uint8_t request[REQUEST_MAX];
+
+void spotify_app(client tls_if i_tls, chanend c_buttons)
+{
+  timer tmr;
+  unsigned tick_time;
+  unsigned now_s = 0;            // Seconds since start
+
+  int32_t token_conn = -1;
+  conn_state_t token_state = CONN_DOWN;
+  int token_failed = 0;          // Refresh token no longer valid: stop
+  unsigned token_retry_s = 0;
+
+  int32_t api_conn = -1;
+  conn_state_t api_state = CONN_DOWN;
+  int api_request = NO_REQUEST;  // Request in progress
+  int pending_cmd = NO_REQUEST;  // Command from the buttons waiting to be sent
+  int retried_unauthorized = 0;
+  unsigned next_poll_s = 0;
+  unsigned api_retry_s = 0;
+
+  int ready = 0;                 // Network up and time known
+  uint8_t data[RECV_CHUNK];
+
+  spotify_init();
+  tmr :> tick_time;
+
+  while (1) {
+    select {
+      // One-second tick
+      case tmr when timerafter(tick_time + XS1_TIMER_HZ) :> tick_time:
+        now_s++;
+        if (!ready) {
+          tls_status_t status;
+          i_tls.get_status(status);
+          if (status.network_up && status.time_set) {
+            ready = 1;
+            debug_printf("Spotify: network ready\n");
+          }
+        }
+        break;
+
+      // Buttons
+      case c_buttons :> int button:
+        if (button == BUTTON_PLAY_PAUSE) {
+          pending_cmd = spotify_is_playing() ? SPOTIFY_REQ_PAUSE : SPOTIFY_REQ_PLAY;
+        } else if (button == BUTTON_NEXT) {
+          pending_cmd = SPOTIFY_REQ_NEXT;
+        } else if (button == BUTTON_PREVIOUS) {
+          pending_cmd = SPOTIFY_REQ_PREVIOUS;
+        }
+        break;
+
+      // TLS events
+      case i_tls.event_ready():
+        int32_t conn;
+        const tls_event_t event = i_tls.get_event(conn);
+        const int is_token = (conn == token_conn && conn >= 0);
+        const int is_api = (conn == api_conn && conn >= 0);
+
+        if (event == TLS_EVENT_CONNECTED) {
+          if (is_token) {
+            const unsigned len = spotify_token_request(request, sizeof(request));
+            spotify_response_start(SPOTIFY_RESP_TOKEN);
+            (void)i_tls.send(conn, request, len);
+            token_state = CONN_BUSY;
+          } else if (is_api) {
+            api_state = CONN_IDLE;
+          }
+
+        } else if (event == TLS_EVENT_CONNECT_FAILED) {
+          debug_printf("Spotify: connection failed (%d), retrying in %d s\n",
+                       i_tls.get_error(conn), RETRY_S);
+          i_tls.close(conn);
+          if (is_token) {
+            token_conn = -1;
+            token_state = CONN_DOWN;
+            token_retry_s = now_s + RETRY_S;
+          } else if (is_api) {
+            api_conn = -1;
+            api_state = CONN_DOWN;
+            api_retry_s = now_s + RETRY_S;
+          }
+
+        } else if (event == TLS_EVENT_RECV_DATA || event == TLS_EVENT_CLOSED) {
+          const unsigned which = is_token ? SPOTIFY_RESP_TOKEN : SPOTIFY_RESP_API;
+          int result = HTTP_INCOMPLETE_RESPONSE;
+          const int busy = (is_token && token_state == CONN_BUSY) || (is_api && api_state == CONN_BUSY);
+          int32_t n;
+          while ((n = i_tls.recv(conn, data, sizeof(data))) > 0) {
+            if (busy) {
+              result = spotify_response_feed(which, data, n);
+            }
+          }
+          if (event == TLS_EVENT_CLOSED && busy && result == HTTP_INCOMPLETE_RESPONSE) {
+            result = spotify_response_eof(which);
+          }
+
+          if (busy && result != HTTP_INCOMPLETE_RESPONSE) {
+            if (is_token) {
+              // The token connection is closed after each request
+              i_tls.close(token_conn);
+              token_conn = -1;
+              token_state = CONN_DOWN;
+              const int r = (result == HTTP_COMPLETE_RESPONSE) ? spotify_token_result(now_s) : SPOTIFY_TOKEN_RETRY;
+              if (r == SPOTIFY_TOKEN_RETRY) {
+                token_retry_s = now_s + RETRY_S;
+              } else if (r != SPOTIFY_TOKEN_OK) {
+                token_failed = 1;
+              }
+            } else {
+              const int req = api_request;
+              api_request = NO_REQUEST;
+              api_state = CONN_IDLE;
+              if (result != HTTP_COMPLETE_RESPONSE || !spotify_response_keep_alive(SPOTIFY_RESP_API)) {
+                i_tls.close(api_conn);
+                api_conn = -1;
+                api_state = CONN_DOWN;
+              }
+              if (result == HTTP_COMPLETE_RESPONSE) {
+                const int r = spotify_api_result(req);
+                if (r == SPOTIFY_API_UNAUTHORIZED && !retried_unauthorized) {
+                  // Refresh the token and retry the request once
+                  retried_unauthorized = 1;
+                  if (req != SPOTIFY_REQ_NOW_PLAYING) {
+                    pending_cmd = req;
+                  }
+                } else if (r == SPOTIFY_API_RETRY) {
+                  api_retry_s = now_s + spotify_retry_after();
+                } else {
+                  retried_unauthorized = 0;
+                }
+                if (req != SPOTIFY_REQ_NOW_PLAYING && r == SPOTIFY_API_OK) {
+                  next_poll_s = now_s + 1;   // Show the effect of the command soon
+                }
+              } else {
+                debug_printf("Spotify: bad response, reconnecting\n");
+                api_retry_s = now_s + 1;
+              }
+            }
+          } else if (event == TLS_EVENT_CLOSED) {
+            // Closed while idle (for example a kept-alive connection timing out)
+            i_tls.close(conn);
+            if (is_token) {
+              token_conn = -1;
+              token_state = CONN_DOWN;
+            } else if (is_api) {
+              api_conn = -1;
+              api_state = CONN_DOWN;
+            }
+          }
+        }
+        break;
+    }
+
+    /*
+     * Move work forward
+     */
+    if (!ready || token_failed) {
+      continue;
+    }
+
+    // Get an access token when there is none or it is about to expire
+    if (!spotify_have_token(now_s)) {
+      if (token_state == CONN_DOWN && (int)(now_s - token_retry_s) >= 0) {
+        debug_printf("Spotify: getting an access token\n");
+        token_conn = i_tls.connect(SPOTIFY_ACCOUNTS_HOST, strlen(SPOTIFY_ACCOUNTS_HOST), HTTPS_PORT);
+        if (token_conn >= 0) {
+          token_state = CONN_CONNECTING;
+        } else {
+          token_retry_s = now_s + RETRY_S;
+        }
+      }
+      continue;
+    }
+
+    // Commands, then polls, on the API connection
+    const int poll_due = (int)(now_s - next_poll_s) >= 0;
+    if ((pending_cmd != NO_REQUEST || poll_due) && (int)(now_s - api_retry_s) >= 0) {
+      if (api_state == CONN_DOWN) {
+        api_conn = i_tls.connect(SPOTIFY_API_HOST, strlen(SPOTIFY_API_HOST), HTTPS_PORT);
+        if (api_conn >= 0) {
+          api_state = CONN_CONNECTING;
+        } else {
+          api_retry_s = now_s + RETRY_S;
+        }
+      } else if (api_state == CONN_IDLE) {
+        int req;
+        if (pending_cmd != NO_REQUEST) {
+          req = pending_cmd;
+          pending_cmd = NO_REQUEST;
+        } else {
+          req = SPOTIFY_REQ_NOW_PLAYING;
+          next_poll_s = now_s + POLL_S;
+        }
+        const unsigned len = spotify_api_request(req, request, sizeof(request));
+        spotify_response_start(SPOTIFY_RESP_API);
+        if (i_tls.send(api_conn, request, len) == len) {
+          api_request = req;
+          api_state = CONN_BUSY;
+        } else {
+          debug_printf("Spotify: send failed, reconnecting\n");
+          i_tls.close(api_conn);
+          api_conn = -1;
+          api_state = CONN_DOWN;
+        }
+      }
+    }
+  }
+}

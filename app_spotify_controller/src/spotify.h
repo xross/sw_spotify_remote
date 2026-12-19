@@ -1,0 +1,61 @@
+// Copyright 2026 XMOS LIMITED.
+// This Software is subject to the terms of the XMOS Public Licence: Version 1.
+#ifndef SPOTIFY_H_
+#define SPOTIFY_H_
+
+/*
+ * Spotify Web API client logic (spotify.c): requests, responses, the access
+ * token and the playback state. Called from the spotify_app() task, which
+ * moves the bytes over TLS.
+ */
+
+#include <stdint.h>
+#include <xccompat.h>
+
+#define SPOTIFY_ACCOUNTS_HOST   "accounts.spotify.com"
+#define SPOTIFY_API_HOST        "api.spotify.com"
+
+/* API requests */
+#define SPOTIFY_REQ_NOW_PLAYING  0
+#define SPOTIFY_REQ_PLAY         1
+#define SPOTIFY_REQ_PAUSE        2
+#define SPOTIFY_REQ_NEXT         3
+#define SPOTIFY_REQ_PREVIOUS     4
+
+/* Results of spotify_token_result() */
+#define SPOTIFY_TOKEN_OK         0
+#define SPOTIFY_TOKEN_RETRY      1   // Try again later (network, 429, 5xx)
+#define SPOTIFY_TOKEN_REAUTH     2   // The refresh token is no longer valid
+#define SPOTIFY_TOKEN_BAD_CLIENT 3   // The client ID is wrong
+
+/* Results of spotify_api_result() */
+#define SPOTIFY_API_OK           0
+#define SPOTIFY_API_UNAUTHORIZED 1   // Refresh the access token and retry
+#define SPOTIFY_API_RETRY        2   // Try again after spotify_retry_after() seconds
+#define SPOTIFY_API_FAILED       3   // Reported; do not retry
+
+/* Response parsers: one for the token connection, one for the API */
+#define SPOTIFY_RESP_TOKEN       0
+#define SPOTIFY_RESP_API         1
+
+void spotify_init(void);
+
+/* Token */
+int spotify_have_token(unsigned now_s);
+void spotify_clear_token(void);
+unsigned spotify_token_request(uint8_t request[], unsigned max_len);
+int spotify_token_result(unsigned now_s);
+
+/* API */
+unsigned spotify_api_request(unsigned req, uint8_t request[], unsigned max_len);
+int spotify_api_result(unsigned req);
+int spotify_is_playing(void);
+unsigned spotify_retry_after(void);
+
+/* Responses */
+void spotify_response_start(unsigned which);
+int spotify_response_feed(unsigned which, const uint8_t data[], unsigned len);
+int spotify_response_eof(unsigned which);
+int spotify_response_keep_alive(unsigned which);
+
+#endif // SPOTIFY_H_
