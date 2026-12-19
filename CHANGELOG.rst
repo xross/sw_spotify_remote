@@ -13,6 +13,7 @@ sw_spotify_remote change log
     using Spleen fonts (tools/bdf_to_c.py)
   * ADDED: Album art on the display, downloaded from Spotify's image server and
     decoded with lib_jpeg
+  * ADDED: WiFi signal strength indicator on the display
   * ADDED: Host tests of the HTTP parser and play/pause logic, and renders of
     the screen layouts (tests/host)
 

@@ -25,7 +25,8 @@ whichever device is active (phone, computer, speaker); this is a remote control.
 Features
 ********
 
-* Shows the album art, track or episode, artist, album, play state and progress on an SPI LCD
+* Shows the album art, track or episode, artist, album, play state, progress and WiFi signal
+  strength on an SPI LCD
   (ILI9341 240 x 320, or ST7789 240 x 240), polled every 5 s on a kept-alive HTTPS connection
 * Button 0: play/pause. Button 1: next track; hold for 1 s: previous track
 * OAuth Authorization Code with PKCE: no client secret on the device, only a refresh token

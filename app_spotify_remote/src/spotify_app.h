@@ -28,13 +28,20 @@ typedef interface display_if {
   void art_ready(void);
 } display_if;
 
+/** WiFi signal updates, from wifi_app() to display(). */
+typedef interface wifi_signal_if {
+  /** bars: 0 to 4, or -1 when not connected. */
+  void signal(int bars);
+} wifi_signal_if;
+
 /** Draw the now-playing screen on the SPI LCD. */
-void display(server interface display_if i_display, client spi_master_if spi, out port p_ctrl);
+void display(server interface display_if i_display, server interface wifi_signal_if i_signal,
+             client spi_master_if spi, out port p_ctrl);
 
 /** The Spotify remote. */
 void spotify_app(client tls_if i_tls, chanend c_buttons, client interface display_if i_display);
 
 /** Connect to WiFi, and reconnect when the connection is lost. */
-void wifi_app(client wifi_ctrl_if i_wifi);
+void wifi_app(client wifi_ctrl_if i_wifi, client interface wifi_signal_if i_signal);
 
 #endif // SPOTIFY_APP_H_

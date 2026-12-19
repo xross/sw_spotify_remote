@@ -23,12 +23,19 @@ typedef struct {
   unsigned progress_ms;
   unsigned duration_ms;
   unsigned art_seq;               // Album art (art.c) to show, 0 for none
+  int wifi_bars;                  // WiFi signal, 0 to 4 bars, or -1 when not connected
 } screen_state_t;
+
+/** WiFi signal bars (0 to 4) for a signal strength in dBm. */
+int screen_wifi_bars(int rssi_dbm);
 
 /** Render rows [y0, y0 + rows) of a width x height screen into band:
  *  width * rows RGB565 pixels, each most significant byte first. */
 void screen_render(REFERENCE_PARAM(const screen_state_t, state), unsigned width, unsigned height,
                    unsigned y0, unsigned rows, uint8_t band[]);
+
+/** The rows holding the header (title and WiFi signal). */
+void screen_header_rows(REFERENCE_PARAM(unsigned, y0), REFERENCE_PARAM(unsigned, rows));
 
 /** Size of the (square) album art for a screen width. */
 unsigned screen_art_size(unsigned width);

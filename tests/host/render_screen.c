@@ -62,15 +62,16 @@ int main(int argc, char *argv[])
   screen_state_t playing = {
     .title = "Shooting Shark", .artist = "Blue \xC3\x96yster Cult",
     .album = "The Revolution By Night", .playing = 1, .progress_ms = 124000, .duration_ms = 430000,
-    .art_seq = 1,
+    .art_seq = 1, .wifi_bars = 3,
   };
   screen_state_t paused_long = {
     .title = "Don\xE2\x80\x99t Fear the Reaper \xE2\x80\x93 Live at the Hammersmith Odeon, London, 1981 (Remastered)",
     .artist = "Blue \xC3\x96yster Cult with a very long featured artist list here",
     .album = "Some Enormous Deluxe Anniversary Edition Box Set", .playing = 0,
-    .progress_ms = 61000, .duration_ms = 3725000,
+    .progress_ms = 61000, .duration_ms = 3725000, .wifi_bars = 1,
   };
-  screen_state_t status = { .status = "No active device. Start playing on a phone or computer." };
+  screen_state_t status = { .status = "No active device. Start playing on a phone or computer.",
+                            .wifi_bars = -1 };
 
   for (unsigned i = 0; i < 2; i++) {
     const unsigned w = i == 0 ? 320 : 240, h = 240;

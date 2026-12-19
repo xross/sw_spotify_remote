@@ -16,6 +16,9 @@
 #define COLOUR_ACCENT   RGB565(30, 215, 96)     // Spotify green
 #define COLOUR_BAR      RGB565(70, 70, 70)
 #define COLOUR_NO_ART   RGB565(40, 40, 40)
+#define COLOUR_SIGNAL   RGB565(230, 230, 230)
+#define COLOUR_NO_SIGNAL RGB565(70, 70, 70)
+#define COLOUR_OFFLINE  RGB565(220, 60, 60)
 
 /* Layout */
 #define MARGIN          8
@@ -27,6 +30,11 @@
 #define WIDE_ART        150         // Art size when the screen is at least WIDE_MIN wide
 #define NARROW_ART      96
 #define WIDE_MIN        300
+#define HEADER_ROWS     24          // Rows redrawn when the WiFi signal changes
+#define SIGNAL_BARS     4
+#define SIGNAL_BAR_W    3
+#define SIGNAL_GAP      2
+#define SIGNAL_BOTTOM   19          // Bottom row of the bars, level with the header text
 #define BAR_FROM_BOTTOM 44          // Progress bar position from the bottom
 #define BAR_HEIGHT      4
 #define TIME_FROM_BOTTOM 32         // Times
@@ -211,6 +219,33 @@ void screen_progress_rows(unsigned height, unsigned *y0, unsigned *rows)
   *rows = BAR_FROM_BOTTOM - TIME_FROM_BOTTOM + 16 + 2;
 }
 
+int screen_wifi_bars(int rssi_dbm)
+{
+  if (rssi_dbm >= -55) return 4;
+  if (rssi_dbm >= -65) return 3;
+  if (rssi_dbm >= -75) return 2;
+  if (rssi_dbm >= -85) return 1;
+  return 0;
+}
+
+void screen_header_rows(unsigned *y0, unsigned *rows)
+{
+  *y0 = 0;
+  *rows = HEADER_ROWS;
+}
+
+/* Signal bars of increasing height at the top right; red and empty when
+ * not connected */
+static void draw_signal(const band_t *b, int right, int bars)
+{
+  const int x0 = right - SIGNAL_BARS * (SIGNAL_BAR_W + SIGNAL_GAP) + SIGNAL_GAP;
+  for (int i = 0; i < SIGNAL_BARS; i++) {
+    const int h = 4 + 3 * i;
+    const uint16_t colour = bars < 0 ? COLOUR_OFFLINE : (i < bars ? COLOUR_SIGNAL : COLOUR_NO_SIGNAL);
+    fill(b, x0 + i * (SIGNAL_BAR_W + SIGNAL_GAP), SIGNAL_BOTTOM - h + 1, SIGNAL_BAR_W, h, colour);
+  }
+}
+
 unsigned screen_art_size(unsigned width)
 {
   return width >= WIDE_MIN ? WIDE_ART : NARROW_ART;
@@ -261,6 +296,7 @@ void screen_render(const screen_state_t *state, unsigned width, unsigned height,
   fill(&b, 0, (int)y0, w, (int)rows, COLOUR_BG);
 
   draw_text(&b, MARGIN, HEADER_Y, &font_small, "Spotify", NULL, full_small, COLOUR_ACCENT);
+  draw_signal(&b, w - MARGIN, state->wifi_bars);
 
   if (state->title[0] == '\0') {
     (void)draw_wrapped(&b, MARGIN, TOP_Y, &font_large, TITLE_LINE, state->status, full_large, 3,

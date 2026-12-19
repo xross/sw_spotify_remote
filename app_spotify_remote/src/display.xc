@@ -53,7 +53,8 @@ static int same_text(const screen_state_t &a, const screen_state_t &b)
          a.duration_ms == b.duration_ms;
 }
 
-void display(server interface display_if i_display, client spi_master_if spi, out port p_ctrl)
+void display(server interface display_if i_display, server interface wifi_signal_if i_signal,
+             client spi_master_if spi, out port p_ctrl)
 {
   lcd_spi_t lcd;
   screen_state_t shown, state;
@@ -61,13 +62,17 @@ void display(server interface display_if i_display, client spi_master_if spi, ou
   unsigned t, last;         // last: timer value the progress was advanced to
   unsigned progress_rows_y0, progress_rows;
   int force_redraw = 0;
+  int wifi_bars = -1;
+  unsigned header_y0, header_rows;
 
   lcd_spi_init(spi, p_ctrl, lcd, lcd_config, LCD_ROTATION);
   debug_printf("Display: %u x %u\n", lcd_spi_width(lcd), lcd_spi_height(lcd));
   screen_progress_rows(lcd_spi_height(lcd), progress_rows_y0, progress_rows);
+  screen_header_rows(header_y0, header_rows);
 
   memset(&state, 0, sizeof(state));
   strcpy(state.status, "Connecting...");
+  state.wifi_bars = wifi_bars;
   shown = state;
   draw_rows(spi, p_ctrl, lcd, shown, 0, lcd_spi_height(lcd));
 
@@ -78,7 +83,13 @@ void display(server interface display_if i_display, client spi_master_if spi, ou
     select {
       case i_display.update(screen_state_t new_state):
         state = new_state;
+        state.wifi_bars = wifi_bars;
         tmr :> last;
+        break;
+
+      case i_signal.signal(int bars):
+        wifi_bars = bars;
+        state.wifi_bars = bars;
         break;
 
       // Decoded before returning, so spotify_app() keeps the download
@@ -114,9 +125,15 @@ void display(server interface display_if i_display, client spi_master_if spi, ou
       force_redraw = 0;
       shown = now;
       draw_rows(spi, p_ctrl, lcd, shown, 0, lcd_spi_height(lcd));
-    } else if (now.playing != shown.playing || now.progress_ms / 1000 != shown.progress_ms / 1000) {
-      shown = now;
-      draw_rows(spi, p_ctrl, lcd, shown, progress_rows_y0, progress_rows);
+    } else {
+      if (now.wifi_bars != shown.wifi_bars) {
+        shown.wifi_bars = now.wifi_bars;
+        draw_rows(spi, p_ctrl, lcd, shown, header_y0, header_rows);
+      }
+      if (now.playing != shown.playing || now.progress_ms / 1000 != shown.progress_ms / 1000) {
+        shown = now;
+        draw_rows(spi, p_ctrl, lcd, shown, progress_rows_y0, progress_rows);
+      }
     }
   }
 }
