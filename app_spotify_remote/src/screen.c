@@ -514,6 +514,9 @@ static void draw_equaliser(const band_t *b, int x, int playing, unsigned frame)
 
 static void draw_signal(const band_t *b, int right, int bars)
 {
+  if (bars == SCREEN_SIGNAL_NONE) {
+    return;
+  }
   const int x0 = right - 4 * (3 + 2) + 2;
   for (int i = 0; i < 4; i++) {
     const int h = 4 + 3 * i;
@@ -632,6 +635,44 @@ static void draw_spinner(const band_t *b, float cx, float cy, unsigned frame)
   }
 }
 
+/* Triangle pointing up, with its point at (cx, y_tip); slope is half_w /
+ * height */
+static void triangle_up(const band_t *b, float cx, float y_tip, float height, float slope,
+                        uint32_t colour, float a)
+{
+  int y0 = (int)floorf(y_tip), y1 = (int)ceilf(y_tip + height);
+  if (!clip_rows(b, &y0, &y1)) return;
+  const float half_w = slope * height;
+  for (int y = y0; y < y1; y++) {
+    const float down = y + 0.5f - y_tip;                   // Rows below the point
+    for (int x = (int)floorf(cx - half_w) - 1; x <= (int)ceilf(cx + half_w) + 1; x++) {
+      const float side = fabsf(x + 0.5f - cx) - slope * down;  // Positive outside the slopes
+      const float base = down - height;                         // Positive below the base
+      const float d = (side * 0.85f > base ? side * 0.85f : base);
+      blend(b, x, y, colour, a * coverage(d));
+    }
+  }
+}
+
+/* USB symbol: a stem with an arrow, a round and a square branch, and a dot
+ * that moves up the stem */
+static void draw_usb_icon(const band_t *b, float cx, float cy, unsigned frame)
+{
+  const uint32_t c = COLOUR_WHITE;
+  segment(b, cx, cy + 30.0f, cx, cy - 22.0f, 2.5f, c, 1.0f);              // Stem
+  triangle_up(b, cx, cy - 38.0f, 14.0f, 8.0f / 14.0f, c, 1.0f);           // Arrow
+  disc(b, cx, cy + 32.0f, 7.0f, c, 1.0f);                                 // Base
+  segment(b, cx, cy + 14.0f, cx - 17.0f, cy + 1.0f, 2.2f, c, 1.0f);       // Left branch
+  segment(b, cx - 17.0f, cy + 1.0f, cx - 17.0f, cy - 8.0f, 2.2f, c, 1.0f);
+  disc(b, cx - 17.0f, cy - 12.0f, 5.0f, c, 1.0f);
+  segment(b, cx, cy + 6.0f, cx + 17.0f, cy - 7.0f, 2.2f, c, 1.0f);        // Right branch
+  segment(b, cx + 17.0f, cy - 7.0f, cx + 17.0f, cy - 14.0f, 2.2f, c, 1.0f);
+  rounded_rect(b, cx + 12.0f, cy - 25.0f, 10.0f, 10.0f, 1.5f, c, 1.0f);
+  // Data moving up the stem
+  const float y = cy + 22.0f - (float)(frame % 8) * 6.0f;
+  disc(b, cx, y, 3.5f, COLOUR_ACCENT, 1.0f);
+}
+
 static void draw_error_icon(const band_t *b, float cx, float cy)
 {
   disc(b, cx, cy, 30.0f, COLOUR_RED, 1.0f);
@@ -651,6 +692,9 @@ static void draw_status(const band_t *b, const screen_state_t *state, unsigned w
       break;
     case SCREEN_ICON_SPOTIFY:
       draw_spinner(b, cx, ICON_Y, state->anim);
+      break;
+    case SCREEN_ICON_USB:
+      draw_usb_icon(b, cx, ICON_Y, state->anim);
       break;
     case SCREEN_ICON_ERROR:
       draw_error_icon(b, cx, ICON_Y);
@@ -818,7 +862,8 @@ void screen_anim_rows(const screen_state_t *state, unsigned height, unsigned *y0
     if (state->playing) {
       screen_header_rows(y0, rows);
     }
-  } else if (state->status_icon == SCREEN_ICON_WIFI || state->status_icon == SCREEN_ICON_SPOTIFY) {
+  } else if (state->status_icon == SCREEN_ICON_WIFI || state->status_icon == SCREEN_ICON_SPOTIFY ||
+             state->status_icon == SCREEN_ICON_USB) {
     *y0 = ICON_Y - ICON_HALF;
     *rows = 2 * ICON_HALF;
   }

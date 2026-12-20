@@ -8,7 +8,6 @@
 #include <string.h>
 #include "crc32.h"
 #include "token_store.h"
-#include "wifi_wf200.h"
 
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); fails++; } } while (0)
@@ -19,7 +18,7 @@ static int read_error;
 static unsigned writes;
 static unsigned power_cut_at = ~0u;   // Bytes written before a power cut
 
-int wifi_wf200_flash_read(unsigned offset, unsigned size, unsigned char dst[])
+int token_flash_read(unsigned offset, unsigned size, unsigned char dst[])
 {
   if (read_error || offset < TOKEN_STORE_OFFSET || offset + size > TOKEN_STORE_OFFSET + sizeof flash) {
     return -1;
@@ -28,7 +27,7 @@ int wifi_wf200_flash_read(unsigned offset, unsigned size, unsigned char dst[])
   return 0;
 }
 
-int wifi_wf200_flash_write_sector(unsigned offset, unsigned size, const unsigned char src[])
+int token_flash_write_sector(unsigned offset, unsigned size, const unsigned char src[])
 {
   if (offset < TOKEN_STORE_OFFSET || (offset - TOKEN_STORE_OFFSET) % TOKEN_STORE_SLOT_SIZE != 0 ||
       offset - TOKEN_STORE_OFFSET >= sizeof flash || size > TOKEN_STORE_SLOT_SIZE) {

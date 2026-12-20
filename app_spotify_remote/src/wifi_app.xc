@@ -6,7 +6,7 @@
 
 #include <xs1.h>
 #include "wifi.h"
-#include "spotify_app.h"
+#include "wifi_app.h"
 #include "wifi_credentials.h"
 
 #define DEBUG_UNIT APP

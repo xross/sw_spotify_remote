@@ -56,7 +56,7 @@ static int same_text(const screen_state_t &a, const screen_state_t &b)
          a.disallow == b.disallow;
 }
 
-void display(server interface display_if i_display, server interface wifi_signal_if i_signal,
+void display(server interface display_if i_display, server interface wifi_signal_if ?i_signal,
              client spi_master_if spi, out port p_ctrl)
 {
   lcd_spi_t lcd;
@@ -67,7 +67,7 @@ void display(server interface display_if i_display, server interface wifi_signal
   unsigned progress_rows_y0, progress_rows;
   int force_redraw = 0;
   int art_drawing = 0;      // Report how long the redraw for new art takes
-  int wifi_bars = -1;
+  int wifi_bars = isnull(i_signal) ? SCREEN_SIGNAL_NONE : -1;   // No signal client: no bars
   unsigned header_y0, header_rows;
 
   lcd_spi_init(spi, p_ctrl, lcd, lcd_config, LCD_ROTATION);
@@ -93,7 +93,7 @@ void display(server interface display_if i_display, server interface wifi_signal
         tmr :> last;
         break;
 
-      case i_signal.signal(int bars):
+      case !isnull(i_signal) => i_signal.signal(int bars):
         wifi_bars = bars;
         state.wifi_bars = bars;
         break;

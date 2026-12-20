@@ -2,8 +2,8 @@
 // This Software is subject to the terms of the XMOS Public Licence: Version 1.
 
 /*
- * Refresh token store task. It runs on tile 0 with wifi_wf200(), which owns
- * the flash: see token_store.c.
+ * Refresh token store task. It runs on tile 0, which has the flash: see
+ * token_store.c.
  */
 
 #include <string.h>
@@ -11,6 +11,7 @@
 #include "spotify_app.h"
 #include "token_store.h"
 
+[[combinable]]
 void token_store(server interface token_store_if i_store)
 {
   char token[TOKEN_STORE_MAX_LEN + 1];

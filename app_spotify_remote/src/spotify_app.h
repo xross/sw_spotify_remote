@@ -4,7 +4,6 @@
 #define SPOTIFY_APP_H_
 
 #include "tls.h"
-#include "wifi.h"
 #include <spi.h>
 #include "screen.h"
 
@@ -19,6 +18,7 @@
 
 /** Read the XK-EVK-XU316 buttons: button 0 is play/pause, button 1 is next,
  *  and holding button 1 for a second is previous. */
+[[combinable]]
 void buttons(in port p_buttons, chanend c_buttons);
 
 /** Updates of the now-playing screen, from spotify_app() to display(). */
@@ -34,8 +34,9 @@ typedef interface wifi_signal_if {
   void signal(int bars);
 } wifi_signal_if;
 
-/** Draw the now-playing screen on the SPI LCD. */
-void display(server interface display_if i_display, server interface wifi_signal_if i_signal,
+/** Draw the now-playing screen on the SPI LCD. i_signal is null when there is
+ *  no WiFi (the USB version): the signal bars are not shown. */
+void display(server interface display_if i_display, server interface wifi_signal_if ?i_signal,
              client spi_master_if spi, out port p_ctrl);
 
 /** The refresh token in flash, from spotify_app() to token_store(). */
@@ -48,15 +49,12 @@ typedef interface token_store_if {
   int save(unsigned origin, const char token[len], unsigned len);
 } token_store_if;
 
-/** Keep the refresh token in flash. Runs on the tile of wifi_wf200(), which
- *  shares the flash with it. */
+/** Keep the refresh token in flash. Runs on the tile with the flash (tile 0). */
+[[combinable]]
 void token_store(server interface token_store_if i_store);
 
 /** The Spotify remote. */
 void spotify_app(client tls_if i_tls, chanend c_buttons, client interface display_if i_display,
                  client interface token_store_if i_store);
-
-/** Connect to WiFi, and reconnect when the connection is lost. */
-void wifi_app(client wifi_ctrl_if i_wifi, client interface wifi_signal_if i_signal);
 
 #endif // SPOTIFY_APP_H_

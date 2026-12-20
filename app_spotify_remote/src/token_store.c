@@ -4,7 +4,6 @@
 #include <stdint.h>
 #include <string.h>
 
-#include "wifi_wf200.h"
 #include "crc32.h"
 #include "token_store.h"
 
@@ -48,7 +47,7 @@ static uint32_t record_crc(const uint8_t *rec, uint32_t len)
 static int read_slot(unsigned i, slot_t *slot)
 {
   slot->valid = 0;
-  if (wifi_wf200_flash_read(TOKEN_STORE_OFFSET + i * TOKEN_STORE_SLOT_SIZE, RECORD_MAX, record) != 0) {
+  if (token_flash_read(TOKEN_STORE_OFFSET + i * TOKEN_STORE_SLOT_SIZE, RECORD_MAX, record) != 0) {
     return -1;
   }
   slot->seq = get32(&record[4]);
@@ -128,7 +127,7 @@ int token_store_save(unsigned origin, const char token[], unsigned len)
   put32(&record[16], record_crc(record, len));
 
   const unsigned offset = TOKEN_STORE_OFFSET + target * TOKEN_STORE_SLOT_SIZE;
-  if (wifi_wf200_flash_write_sector(offset, HEADER_SIZE + len, record) != 0) {
+  if (token_flash_write_sector(offset, HEADER_SIZE + len, record) != 0) {
     return -1;
   }
 

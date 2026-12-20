@@ -110,7 +110,11 @@ void spotify_app(client tls_if i_tls, chanend c_buttons, client interface displa
   unsigned shown_version = 0;    // Screen state version sent to the display
 
   spotify_init();
+#if SPOTIFY_LINK_USB
+  spotify_set_status(SCREEN_ICON_USB, "Connect USB\nTurn on Internet Sharing on the computer");
+#else
   spotify_set_status(SCREEN_ICON_WIFI, "Connecting to WiFi");
+#endif
   tmr :> tick_time;
   tick_last = tick_time;
 

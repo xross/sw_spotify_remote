@@ -110,6 +110,8 @@ int main(int argc, char *argv[])
                           .status_icon = SCREEN_ICON_IDLE, .wifi_bars = 3 };
   screen_state_t no_device = { .status = "No active device\nOpen Spotify on a phone or computer",
                                .status_icon = SCREEN_ICON_IDLE, .wifi_bars = 2 };
+  screen_state_t usb = { .status = "Connect USB\nTurn on Internet Sharing on the computer",
+                         .status_icon = SCREEN_ICON_USB, .wifi_bars = SCREEN_SIGNAL_NONE, .anim = 3 };
   screen_state_t error = { .status = "Authorise again\nRun tools/spotify_auth.py",
                            .status_icon = SCREEN_ICON_ERROR, .wifi_bars = 3 };
 
@@ -120,6 +122,7 @@ int main(int argc, char *argv[])
     fails += render(dir, "no_art", &no_art, w, h);
     fails += render(dir, "advert", &advert, w, h);
     fails += render(dir, "wifi", &wifi, w, h);
+    fails += render(dir, "usb", &usb, w, h);
     fails += render(dir, "connecting", &connecting, w, h);
     fails += render(dir, "idle", &idle, w, h);
     fails += render(dir, "no_device", &no_device, w, h);

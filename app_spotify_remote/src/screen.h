@@ -33,6 +33,10 @@
 #define SCREEN_ICON_SPOTIFY   (1)   // Connecting to Spotify: a spinner
 #define SCREEN_ICON_IDLE      (2)   // Nothing to show: a music note
 #define SCREEN_ICON_ERROR     (3)   // Something to fix: a red mark
+#define SCREEN_ICON_USB       (4)   // Waiting for the USB network: data moves up a USB symbol
+
+/* screen_state_t.wifi_bars when there is no WiFi (the USB version): no bars */
+#define SCREEN_SIGNAL_NONE    (-2)
 
 typedef struct {
   char title[SCREEN_TEXT_MAX];    // UTF-8; empty when nothing is playing
@@ -49,7 +53,8 @@ typedef struct {
   int shuffle;
   int repeat;                     // SCREEN_REPEAT_
   unsigned disallow;              // SCREEN_DISALLOW_ bits
-  int wifi_bars;                  // WiFi signal, 0 to 4 bars, or -1 when not connected
+  int wifi_bars;                  // WiFi signal, 0 to 4 bars, -1 when not connected, or
+                                  // SCREEN_SIGNAL_NONE
   unsigned anim;                  // Animation frame, advanced by the display task
 } screen_state_t;
 

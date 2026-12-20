@@ -11,9 +11,10 @@
  * record has a sequence number, the origin (CRC-32 of the refresh token in
  * spotify_credentials.h when the record was made), the token and a CRC-32.
  *
- * The functions use wifi_wf200_flash_read() and
- * wifi_wf200_flash_write_sector(), so they must run on the tile that runs
- * wifi_wf200(), after it has started. Plain C, for the host tests.
+ * The flash is reached through token_flash_read() and
+ * token_flash_write_sector(), which the application supplies: the WiFi
+ * version shares the flash with wifi_wf200() (token_flash_wf200.c), the USB
+ * version uses it alone (token_flash_qspi.c). Plain C, for the host tests.
  */
 
 /* Offset in the data partition. The WF200 firmware image takes the first
@@ -35,5 +36,11 @@ int token_store_load(unsigned origin, char token[], unsigned max);
 /* Store a token of len bytes, unless the newest record already holds it.
  * Returns 0 on success, non-zero on failure. */
 int token_store_save(unsigned origin, const char token[], unsigned len);
+
+/* Supplied by the application. Read size bytes at offset in the flash data
+ * partition; erase the sector at offset and write size bytes to it. Each
+ * returns 0 on success. */
+int token_flash_read(unsigned offset, unsigned size, unsigned char dst[]);
+int token_flash_write_sector(unsigned offset, unsigned size, const unsigned char src[]);
 
 #endif // TOKEN_STORE_H_

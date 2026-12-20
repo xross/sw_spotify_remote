@@ -19,6 +19,7 @@
 #include "xtcp.h"
 #include "tls.h"
 #include "spotify_app.h"
+#include "wifi_app.h"
 #include "ca_certs.h"
 
 wifi_wf200_ports_t wifi_ports = {
