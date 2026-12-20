@@ -4,7 +4,8 @@
 /*
  * Display task: draws the now-playing screen (screen.c) on an SPI LCD
  * (lib_lcd), band by band. The progress advances every second while
- * playing; only the rows that change are redrawn.
+ * playing, and the animations every SCREEN_ANIM_MS; only the rows that
+ * change are redrawn.
  */
 
 #include <string.h>
@@ -50,7 +51,7 @@ static int same_text(const screen_state_t &a, const screen_state_t &b)
 {
   return strcmp(a.title, b.title) == 0 && strcmp(a.artist, b.artist) == 0 &&
          strcmp(a.album, b.album) == 0 && strcmp(a.status, b.status) == 0 &&
-         a.duration_ms == b.duration_ms;
+         a.status_icon == b.status_icon && a.duration_ms == b.duration_ms;
 }
 
 void display(server interface display_if i_display, server interface wifi_signal_if i_signal,
@@ -60,6 +61,7 @@ void display(server interface display_if i_display, server interface wifi_signal
   screen_state_t shown, state;
   timer tmr;
   unsigned t, last;         // last: timer value the progress was advanced to
+  unsigned anim = 0;        // Animation frame
   unsigned progress_rows_y0, progress_rows;
   int force_redraw = 0;
   int art_drawing = 0;      // Report how long the redraw for new art takes
@@ -72,7 +74,8 @@ void display(server interface display_if i_display, server interface wifi_signal
   screen_header_rows(header_y0, header_rows);
 
   memset(&state, 0, sizeof(state));
-  strcpy(state.status, "Connecting...");
+  strcpy(state.status, "Starting");
+  state.status_icon = SCREEN_ICON_SPOTIFY;
   state.wifi_bars = wifi_bars;
   shown = state;
   draw_rows(spi, p_ctrl, lcd, shown, 0, lcd_spi_height(lcd));
@@ -107,7 +110,8 @@ void display(server interface display_if i_display, server interface wifi_signal
         }
         break;
 
-      case tmr when timerafter(t + XS1_TIMER_HZ / 4) :> t:
+      case tmr when timerafter(t + SCREEN_ANIM_MS * XS1_TIMER_KHZ) :> t:
+        anim++;
         break;
     }
 
@@ -121,6 +125,7 @@ void display(server interface display_if i_display, server interface wifi_signal
         state.progress_ms = state.duration_ms;
       }
     }
+    state.anim = anim;
     const screen_state_t now = state;
 
     if (force_redraw || !same_text(now, shown) || now.art_seq != shown.art_seq) {
@@ -140,8 +145,22 @@ void display(server interface display_if i_display, server interface wifi_signal
         draw_rows(spi, p_ctrl, lcd, shown, header_y0, header_rows);
       }
       if (now.playing != shown.playing || now.progress_ms / 1000 != shown.progress_ms / 1000) {
-        shown = now;
+        const int play_changed = now.playing != shown.playing;
+        shown.playing = now.playing;
+        shown.progress_ms = now.progress_ms;
         draw_rows(spi, p_ctrl, lcd, shown, progress_rows_y0, progress_rows);
+        if (play_changed) {
+          // The header shows the play state too
+          draw_rows(spi, p_ctrl, lcd, shown, header_y0, header_rows);
+        }
+      }
+      if (now.anim != shown.anim) {
+        unsigned a0, arows;
+        shown.anim = now.anim;
+        screen_anim_rows(shown, lcd_spi_height(lcd), a0, arows);
+        if (arows > 0) {
+          draw_rows(spi, p_ctrl, lcd, shown, a0, arows);
+        }
       }
     }
   }

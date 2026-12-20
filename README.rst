@@ -27,6 +27,11 @@ whichever device is active (phone, computer, speaker); this is a remote control.
    The now-playing screen on a 320 x 240 and a 240 x 240 display (a render of the
    application's screen layout with a made-up track; ``tools/make_screenshot.py``)
 
+.. figure:: doc/images/status_screens.png
+   :alt: Status screens: connecting to WiFi, connecting to Spotify, nothing playing, and an error
+
+   Status screens. The WiFi arcs and the spinner are animated.
+
 ********
 Features
 ********
@@ -35,6 +40,9 @@ Features
   strength on an SPI LCD
   (ILI9341 240 x 320, or ST7789 240 x 240), polled every 5 s on a kept-alive HTTPS connection,
   and more often after a button press or when a track is about to end
+* The background takes its colour from the album art. Shapes have smooth edges, and the
+  equaliser and the status icons are animated. The screen is drawn in bands of 16 rows, with no
+  frame buffer; only the rows that change are drawn again
 * Button 0: play/pause. Button 1: next track; hold for 1 s: previous track
 * OAuth Authorization Code with PKCE: no client secret on the device, only a refresh token
 * Handles token expiry and rotation, 401, 429 (``Retry-After``) and dropped connections

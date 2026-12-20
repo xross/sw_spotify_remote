@@ -262,10 +262,11 @@ static void set_playing(int playing, unsigned now_ms)
   screen_version++;
 }
 
-void spotify_set_status(const char status[])
+void spotify_set_status(int icon, const char status[])
 {
-  if (strcmp(screen.status, status) != 0) {
+  if (strcmp(screen.status, status) != 0 || screen.status_icon != icon) {
     copy_text(screen.status, status);
+    screen.status_icon = icon;
     screen_version++;
   }
 }
@@ -529,7 +530,7 @@ static void handle_now_playing(unsigned now_ms)
       screen.playing = 0;
       screen_version++;
     }
-    spotify_set_status("Nothing playing");
+    spotify_set_status(SCREEN_ICON_IDLE, "Nothing playing\nStart playing on any device");
     return;
   }
   if (r->body_truncated) {
@@ -742,7 +743,7 @@ int spotify_api_result(unsigned req, unsigned now_ms)
     debug_printf("Spotify: reason %s\n", reason);
     if (strcmp(reason, "NO_ACTIVE_DEVICE") == 0) {
       debug_printf("Spotify: no active device. Start playing on a phone, computer or speaker first.\n");
-      spotify_set_status("No active device");
+      spotify_set_status(SCREEN_ICON_IDLE, "No active device\nOpen Spotify on a phone or computer");
     }
     if (req == SPOTIFY_REQ_PLAY || req == SPOTIFY_REQ_PAUSE) {
       requested_playing = -1;           // Undo the toggle; the next poll sets the state

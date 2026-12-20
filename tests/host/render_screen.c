@@ -25,14 +25,26 @@ static int render(const char *dir, const char *name, const screen_state_t *state
     memcpy(frame + y * width * 2, band, rows * width * 2);
   }
 
-  // The progress rows alone must match the full render
-  unsigned p0, prows;
-  screen_progress_rows(height, &p0, &prows);
-  static uint8_t progress[320 * 64 * 2];
-  screen_render(state, width, height, p0, prows, progress);
-  if (memcmp(progress, frame + p0 * width * 2, prows * width * 2) != 0) {
-    printf("FAIL: %s: progress rows differ from the full render\n", name);
-    return 1;
+  // The rows that the display task redraws alone must match the full render
+  unsigned y0[3], rows[3];
+  static const char *const what[3] = {"progress", "header", "animation"};
+  screen_progress_rows(height, &y0[0], &rows[0]);
+  screen_header_rows(&y0[1], &rows[1]);
+  screen_anim_rows(state, height, &y0[2], &rows[2]);
+  for (unsigned i = 0; i < 3; i++) {
+    static uint8_t part[320 * 96 * 2];
+    if (rows[i] == 0) {
+      continue;
+    }
+    if (rows[i] > 96) {
+      printf("FAIL: %s: %u %s rows\n", name, rows[i], what[i]);
+      return 1;
+    }
+    screen_render(state, width, height, y0[i], rows[i], part);
+    if (memcmp(part, frame + y0[i] * width * 2, rows[i] * width * 2) != 0) {
+      printf("FAIL: %s: %s rows differ from the full render\n", name, what[i]);
+      return 1;
+    }
   }
 
   char path[256];
@@ -76,14 +88,30 @@ int main(int argc, char *argv[])
     .album = "Entropy Pool", .playing = 1, .progress_ms = 84000, .duration_ms = 231000,
     .art_seq = 1, .wifi_bars = 3,
   };
-  screen_state_t status = { .status = "No active device. Start playing on a phone or computer.",
-                            .wifi_bars = -1 };
+  screen_state_t no_art = playing;
+  no_art.art_seq = 0;
+  no_art.playing = 0;
+  screen_state_t wifi = { .status = "Connecting to WiFi", .status_icon = SCREEN_ICON_WIFI,
+                          .wifi_bars = -1, .anim = 2 };
+  screen_state_t connecting = { .status = "Connecting to Spotify", .status_icon = SCREEN_ICON_SPOTIFY,
+                                .wifi_bars = 4, .anim = 3 };
+  screen_state_t idle = { .status = "Nothing playing\nStart playing on any device",
+                          .status_icon = SCREEN_ICON_IDLE, .wifi_bars = 3 };
+  screen_state_t no_device = { .status = "No active device\nOpen Spotify on a phone or computer",
+                               .status_icon = SCREEN_ICON_IDLE, .wifi_bars = 2 };
+  screen_state_t error = { .status = "Authorise again\nRun tools/spotify_auth.py",
+                           .status_icon = SCREEN_ICON_ERROR, .wifi_bars = 3 };
 
   for (unsigned i = 0; i < 2; i++) {
     const unsigned w = i == 0 ? 320 : 240, h = 240;
     fails += render(dir, "playing", &playing, w, h);
     fails += render(dir, "paused_long", &paused_long, w, h);
-    fails += render(dir, "status", &status, w, h);
+    fails += render(dir, "no_art", &no_art, w, h);
+    fails += render(dir, "wifi", &wifi, w, h);
+    fails += render(dir, "connecting", &connecting, w, h);
+    fails += render(dir, "idle", &idle, w, h);
+    fails += render(dir, "no_device", &no_device, w, h);
+    fails += render(dir, "error", &error, w, h);
     fails += render(dir, "readme", &readme, w, h);
   }
   return fails != 0;

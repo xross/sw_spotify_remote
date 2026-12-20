@@ -14,17 +14,29 @@
 
 #define SCREEN_TEXT_MAX   (96)
 
+/* Icon of a status screen (screen_state_t.status_icon) */
+#define SCREEN_ICON_WIFI      (0)   // Connecting to WiFi: arcs light up in turn
+#define SCREEN_ICON_SPOTIFY   (1)   // Connecting to Spotify: a spinner
+#define SCREEN_ICON_IDLE      (2)   // Nothing to show: a music note
+#define SCREEN_ICON_ERROR     (3)   // Something to fix: a red mark
+
 typedef struct {
   char title[SCREEN_TEXT_MAX];    // UTF-8; empty when nothing is playing
   char artist[SCREEN_TEXT_MAX];
   char album[SCREEN_TEXT_MAX];
-  char status[SCREEN_TEXT_MAX];   // Shown instead of the title when it is empty
+  char status[SCREEN_TEXT_MAX];   // Shown instead of the title when it is empty: a
+                                  // headline, then optionally '\n' and a hint
+  int status_icon;                // SCREEN_ICON_
   int playing;
   unsigned progress_ms;
   unsigned duration_ms;
   unsigned art_seq;               // Album art (art.c) to show, 0 for none
   int wifi_bars;                  // WiFi signal, 0 to 4 bars, or -1 when not connected
+  unsigned anim;                  // Animation frame, advanced by the display task
 } screen_state_t;
+
+/** Period of the animation frames, in milliseconds. */
+#define SCREEN_ANIM_MS    (125)
 
 /** WiFi signal bars (0 to 4) for a signal strength in dBm. */
 int screen_wifi_bars(int rssi_dbm);
@@ -39,6 +51,18 @@ void screen_header_rows(REFERENCE_PARAM(unsigned, y0), REFERENCE_PARAM(unsigned,
 
 /** Size of the (square) album art for a screen width. */
 unsigned screen_art_size(unsigned width);
+
+/** The rows that change from one animation frame to the next; rows is 0 if
+ *  nothing is animated in this state. */
+void screen_anim_rows(REFERENCE_PARAM(const screen_state_t, state), unsigned height,
+                      REFERENCE_PARAM(unsigned, y0), REFERENCE_PARAM(unsigned, rows));
+
+#ifndef __XC__
+/** The colour of a picture for the background, as 0xRRGGBB: the mean of its
+ *  pixels weighted towards vivid ones, at a fixed brightness. count RGB565
+ *  pixels, most significant byte first. */
+uint32_t screen_tint(const uint8_t rgb565[], unsigned count);
+#endif
 
 /** The rows holding the progress bar, times and play state, which change
  *  every second while playing. */

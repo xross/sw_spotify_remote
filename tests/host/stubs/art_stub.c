@@ -5,6 +5,7 @@
 // without using real album art.
 #include <stdint.h>
 #include "art.h"
+#include "screen.h"
 
 static uint16_t rgb565(unsigned r, unsigned g, unsigned b)
 {
@@ -59,4 +60,10 @@ const uint8_t *art_pixels(unsigned seq, unsigned size)
     }
   }
   return pixels;
+}
+
+uint32_t art_tint(unsigned seq)
+{
+  const uint8_t *pixels = art_pixels(seq, ART_MAX_SIZE);
+  return pixels != 0 ? screen_tint(pixels, ART_MAX_SIZE * ART_MAX_SIZE) : 0;
 }

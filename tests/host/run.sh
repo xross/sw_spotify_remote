@@ -28,5 +28,5 @@ cc -std=c99 -Wall -Wextra -Werror -I"$here/stubs" -I"$src" \
 # only the progress rows matches a full redraw
 cc -std=c99 -Wall -Wextra -Werror -I"$here/stubs" -I"$src" \
    -o "$out/render_screen" "$here/render_screen.c" "$src/screen.c" "$src/fonts.c" \
-   "$here/stubs/art_stub.c"
+   "$here/stubs/art_stub.c" -lm
 "$out/render_screen" "$out"

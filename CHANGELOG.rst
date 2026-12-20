@@ -20,6 +20,10 @@ sw_spotify_remote change log
     token that Spotify replaces is still used after a reset. A refused stored
     token falls back to the one in spotify_credentials.h
   * ADDED: README: write the remote to flash to run it with no host
+  * ADDED: New screen design: a background in the colour of the album art,
+    rounded art with a shadow, an animated equaliser, a progress bar with a
+    position knob, play/pause, previous and next controls, and status screens
+    with animated icons and a hint
   * CHANGED: Show a new track sooner: poll every 0.5 s after next/previous
     until the track changes, and just after a track should end; reuse the
     image server connection for album art

@@ -71,7 +71,9 @@ unsigned spotify_retry_after(void);
 unsigned spotify_toggle_play(unsigned now_ms);
 
 /* The display: the version changes whenever the screen state does */
-void spotify_set_status(const char status[]);
+/* Text of a status screen: a headline, then optionally '\n' and a hint.
+ * icon is a SCREEN_ICON_ value (screen.h). */
+void spotify_set_status(int icon, const char status[]);
 unsigned spotify_screen_version(void);
 void spotify_get_screen(REFERENCE_PARAM(screen_state_t, state), unsigned now_ms);
 

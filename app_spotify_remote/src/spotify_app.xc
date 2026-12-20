@@ -110,7 +110,7 @@ void spotify_app(client tls_if i_tls, chanend c_buttons, client interface displa
   unsigned shown_version = 0;    // Screen state version sent to the display
 
   spotify_init();
-  spotify_set_status("Connecting to WiFi");
+  spotify_set_status(SCREEN_ICON_WIFI, "Connecting to WiFi");
   tmr :> tick_time;
   tick_last = tick_time;
 
@@ -142,7 +142,7 @@ void spotify_app(client tls_if i_tls, chanend c_buttons, client interface displa
           if (status.network_up && status.time_set) {
             ready = 1;
             token_to_save = load_refresh_token(i_store);
-            spotify_set_status("Connecting to Spotify");
+            spotify_set_status(SCREEN_ICON_SPOTIFY, "Connecting to Spotify");
             debug_printf("Spotify: network ready\n");
           }
         }
@@ -256,10 +256,10 @@ void spotify_app(client tls_if i_tls, chanend c_buttons, client interface displa
                 token_retry_ms = now_ms + RETRY_MS;
               } else if (r == SPOTIFY_TOKEN_BAD_CLIENT) {
                 token_failed = 1;
-                spotify_set_status("Check the client ID");
+                spotify_set_status(SCREEN_ICON_ERROR, "Check the client ID\nin spotify_credentials.h");
               } else if (r != SPOTIFY_TOKEN_OK) {
                 token_failed = 1;
-                spotify_set_status("Authorise again: spotify_auth.py");
+                spotify_set_status(SCREEN_ICON_ERROR, "Authorise again\nRun tools/spotify_auth.py");
               }
             } else {
               const int req = api_request;

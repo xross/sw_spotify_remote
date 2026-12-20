@@ -23,6 +23,10 @@ int art_decode(unsigned size);
  *  size x size pixels, RGB565 most significant byte first, row by row; or
  *  NULL if that art has not been decoded. */
 const uint8_t *art_pixels(unsigned seq, unsigned size);
+
+/** The background colour for art sequence number seq (screen_tint()), or 0
+ *  if that art has not been decoded. */
+uint32_t art_tint(unsigned seq);
 #endif
 
 #endif // ART_H_

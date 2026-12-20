@@ -6,6 +6,7 @@
 #include "jpeg.h"
 #include "art.h"
 #include "spotify.h"
+#include "screen.h"
 
 #define DEBUG_UNIT APP
 #include "debug_print.h"
@@ -19,6 +20,7 @@ static uint8_t pixels[DECODE_MAX_PIXELS * 3] __attribute__((aligned(4)));
 static uint8_t work[JPEG_DECODE_WORK_SIZE] __attribute__((aligned(4)));
 static unsigned art_seq;        // Sequence number of the art in pixels[]
 static unsigned art_size;       // 0 if there is none
+static uint32_t art_colour;     // Background colour, from screen_tint()
 
 int art_decode(unsigned size)
 {
@@ -61,9 +63,15 @@ int art_decode(unsigned size)
       out[2 * x + 1] = (uint8_t)c;
     }
   }
+  art_colour = screen_tint(pixels, size * size);
   art_seq = seq;
   art_size = size;
   return 0;
+}
+
+uint32_t art_tint(unsigned seq)
+{
+  return (art_size != 0 && art_seq == seq) ? art_colour : 0;
 }
 
 const uint8_t *art_pixels(unsigned seq, unsigned size)
