@@ -4,3 +4,6 @@
 [submodule "third_party/spleen"]
 	path = third_party/spleen
 	url = https://github.com/fcambus/spleen.git
+[submodule "third_party/an02062"]
+	path = third_party/an02062
+	url = https://github.com/xmosnotes/an02062.git

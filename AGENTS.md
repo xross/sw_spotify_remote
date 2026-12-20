@@ -23,6 +23,16 @@ the access limitation and any material verification gaps.
 - lib_logging 3.4.0 `debug_printf()` overflows its 130-byte stack buffer
   when the `%s` strings of one call add up to more than that: print at most
   one long string per call.
+- Two applications share `app_spotify_remote/src`: the WiFi version
+  (`app_spotify_remote`, globs its `src`) and the USB version
+  (`app_spotify_remote_usb`, lists its sources). Keep the shared sources free
+  of `lib_wifi` (`token_store.c` uses `token_flash_read()` and
+  `token_flash_write_sector()`; `wifi_app.h` is WiFi only), and build both
+  after a change to them.
+- In the USB version, do not add `third_party/an02062/app_an02062/src` to
+  `APP_INCLUDES`: its `ethernet.h` hides that of lib_ethernet. Include the
+  class code through `src/ncm.h`. Tile 0 may have at most seven threads
+  (lib_xud); check `thread usage` with `xobjdump --resources`.
 - The compiler calculates the stack of the code that calls Mbed TLS. A
   function given to Mbed TLS as a callback must be in the function pointer
   group of its pointer; see "Stack size" in the lib_mbedtls user guide.

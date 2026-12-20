@@ -28,6 +28,10 @@ sw_spotify_remote change log
     controls when Spotify does not allow them, from GET /me/player in place
     of GET /me/player/currently-playing. The buttons do nothing for a
     control that is not allowed
+  * ADDED: app_spotify_remote_usb: the remote with the network over USB
+    CDC-NCM, with the class code of application note AN02062 and an adapter
+    to the lib_ethernet interfaces of lib_xtcp. The computer shares its
+    internet connection to the board
   * CHANGED: Show a new track sooner: poll every 0.5 s after next/previous
     until the track changes, and just after a track should end; reuse the
     image server connection for album art
@@ -35,6 +39,8 @@ sw_spotify_remote change log
     the screen layouts (tests/host)
 
   * Changes to dependencies:
+
+    - AN02062: Added dependency (submodule, xmosnotes/an02062 54a7e55)
 
     - jsmn: Added dependency 1.1.0 (submodule)
 
@@ -55,3 +61,5 @@ sw_spotify_remote change log
     - lib_xassert: Added dependency 4.3.2
 
     - lib_xtcp: Added dependency (xross, fix/tcp-client-socket-arg)
+
+    - lib_xud: Added dependency 4.0.1

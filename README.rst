@@ -51,6 +51,8 @@ Features
 * Handles token expiry and rotation, 401, 429 (``Retry-After``) and dropped connections
 * Runs from flash with no host. The refresh token is kept in flash, so a token that Spotify
   replaces is still used after a reset
+* A second version, ``app_spotify_remote_usb``, gets its network over USB CDC-NCM in place of
+  WiFi: the computer shares its internet connection to the board (see "USB version")
 
 ************
 Known issues
@@ -77,7 +79,10 @@ Required libraries (dependencies)
 * `lib_jpeg <https://www.github.com/xmos/lib_jpeg>`_
 * `lib_tls <https://www.github.com/xross/lib_tls>`_
 * `lib_mbedtls <https://www.github.com/xross/lib_mbedtls>`_
-* `lib_wifi <https://www.github.com/xross/lib_wifi>`_
+* `lib_wifi <https://www.github.com/xross/lib_wifi>`_ (WiFi version)
+* `lib_xud <https://www.github.com/xmos/lib_xud>`_ and the CDC-NCM class code of application
+  note `AN02062 <https://github.com/xmosnotes/an02062>`_ (submodule in ``third_party/an02062``)
+  (USB version)
 * `lib_xtcp <https://www.github.com/xmos/lib_xtcp>`_ (with the fix of pull request #74)
 * `lib_logging <https://www.github.com/xmos/lib_logging>`_
 * `lib_xassert <https://www.github.com/xmos/lib_xassert>`_
@@ -169,6 +174,45 @@ Quick start
      xrun --xscope app_spotify_remote/bin/app_spotify_remote.xe
 
 #. Start playing on any Spotify device, then use the buttons.
+
+***********
+USB version
+***********
+
+``app_spotify_remote_usb`` is the same remote with the network over USB in place of WiFi. The
+board is a USB CDC-NCM network adapter, and the computer shares its internet connection to it.
+The Spotify client, the display and the token store are the sources of
+``app_spotify_remote/src``; it needs ``spotify_credentials.h`` there, but no WiFi credentials.
+The CDC-NCM class code comes from application note AN02062, in ``third_party/an02062``.
+
+#. Connect the computer to the USB device connector of the XK-EVK-XU316 (not to the xTAG).
+#. Build and run::
+
+     cmake -G "Unix Makefiles" -S app_spotify_remote_usb -B build_usb
+     xmake -C build_usb
+     xrun --xscope app_spotify_remote_usb/bin/app_spotify_remote_usb.xe
+
+   The screen shows "Connect USB" until the network is up.
+#. Share the internet connection of the computer to the new network interface. On macOS:
+   System Settings, General, Sharing, Internet Sharing: share from Wi-Fi to devices using
+   "XMOS USB CDC-NCM Ethernet Device". The interface is in the list only while the board is
+   connected and running. macOS keeps the setting for the next connection. The computer then
+   gives the board an address, a router and a DNS server with DHCP.
+
+To run it from flash, write it with ``xflash``; the WiFi version need not be removed first. The
+WF200 firmware and the refresh token in the data partition are kept::
+
+     xflash --boot-partition-size 0x100000 app_spotify_remote_usb/bin/app_spotify_remote_usb.xe
+
+Notes:
+
+* The WF200 WiFi module of the board is held in reset.
+* lib_xud needs at least 85 MIPS, so tile 0 must not have more than seven threads. It has six:
+  ``buttons()`` and ``token_store()`` share one.
+* The USB identity (vendor and product ID, strings) is that of AN02062, a development identity.
+  Get an assigned product ID before the remote is given to others.
+* Tested with macOS. Linux (NetworkManager "Shared to other computers") and Windows (Internet
+  Connection Sharing) should work the same way, but have not been tested.
 
 **********************
 Refresh token in flash
