@@ -360,7 +360,9 @@ unsigned spotify_token_request(uint8_t request[], unsigned max_len)
 unsigned spotify_api_request(unsigned req, uint8_t request[], unsigned max_len)
 {
   const char *method = "GET";
-  const char *path = "/v1/me/player/currently-playing?market=from_token&additional_types=track,episode";
+  // The playback state: the item playing, and the device, shuffle, repeat and
+  // the controls allowed
+  const char *path = "/v1/me/player?market=from_token&additional_types=track,episode";
   switch (req) {
     case SPOTIFY_REQ_PLAY:     method = "PUT";  path = "/v1/me/player/play"; break;
     case SPOTIFY_REQ_PAUSE:    method = "PUT";  path = "/v1/me/player/pause"; break;
@@ -512,6 +514,79 @@ static void format_time(char *out, unsigned max, long ms)
   snprintf(out, max, "%ld:%02ld", s / 60, s % 60);
 }
 
+static void show_nothing_playing(void)
+{
+  requested_playing = -1;
+  if (track_id[0] != '\0' || is_playing) {
+    debug_printf("Spotify: nothing playing\n");
+  }
+  track_id[0] = '\0';
+  is_playing = 0;
+  screen.disallow = 0;
+  if (screen.title[0] != '\0') {
+    screen.title[0] = '\0';
+    screen.playing = 0;
+    screen_version++;
+  }
+  spotify_set_status(SCREEN_ICON_IDLE, "Nothing playing\nStart playing on any device");
+}
+
+/* The device, shuffle, repeat and the controls not allowed, from the
+ * playback state */
+static int player_state_known;    // Shuffle and repeat have been read
+
+static void read_player_state(const char *js, int n)
+{
+  char device[SCREEN_DEVICE_MAX], repeat[16];
+  json_string(js, json, json_get(js, json, n, json_get(js, json, n, 0, "device"), "name"),
+              device, sizeof(device));
+  if (strcmp(device, screen.device) != 0) {
+    debug_printf("Spotify: playing on %s\n", device);
+    strcpy(screen.device, device);
+  }
+  const int shuffle = json_bool(js, json, json_get(js, json, n, 0, "shuffle_state"));
+  json_string(js, json, json_get(js, json, n, 0, "repeat_state"), repeat, sizeof(repeat));
+  const int repeat_mode = strcmp(repeat, "track") == 0 ? SCREEN_REPEAT_TRACK :
+                          (strcmp(repeat, "context") == 0 ? SCREEN_REPEAT_CONTEXT : SCREEN_REPEAT_OFF);
+  if (shuffle != screen.shuffle || repeat_mode != screen.repeat || !player_state_known) {
+    debug_printf("Spotify: shuffle %s, repeat %s\n", shuffle ? "on" : "off", repeat[0] ? repeat : "off");
+    player_state_known = 1;
+  }
+  screen.shuffle = shuffle;
+  screen.repeat = repeat_mode;
+
+  // actions.disallows lists the controls that are not allowed, as true
+  static const struct { const char *key; unsigned bit; } controls[] = {
+    {"skipping_prev", SCREEN_DISALLOW_PREVIOUS}, {"skipping_next", SCREEN_DISALLOW_NEXT},
+    {"pausing", SCREEN_DISALLOW_PAUSE}, {"resuming", SCREEN_DISALLOW_RESUME},
+    {"toggling_shuffle", SCREEN_DISALLOW_SHUFFLE}, {"toggling_repeat_context", SCREEN_DISALLOW_REPEAT},
+  };
+  const int disallows = json_get(js, json, n, json_get(js, json, n, 0, "actions"), "disallows");
+  screen.disallow = 0;
+  for (unsigned i = 0; i < sizeof(controls) / sizeof(controls[0]); i++) {
+    if (json_bool(js, json, json_get(js, json, n, disallows, controls[i].key))) {
+      screen.disallow |= controls[i].bit;
+    }
+  }
+}
+
+int spotify_allowed(unsigned req)
+{
+  const unsigned no = screen.title[0] == '\0' ? 0 : screen.disallow;
+  switch (req) {
+    case SPOTIFY_REQ_PLAY: return !(no & SCREEN_DISALLOW_RESUME);
+    case SPOTIFY_REQ_PAUSE: return !(no & SCREEN_DISALLOW_PAUSE);
+    case SPOTIFY_REQ_NEXT: return !(no & SCREEN_DISALLOW_NEXT);
+    case SPOTIFY_REQ_PREVIOUS: return !(no & SCREEN_DISALLOW_PREVIOUS);
+    default: return 1;
+  }
+}
+
+int spotify_toggle_allowed(void)
+{
+  return spotify_allowed(is_playing ? SPOTIFY_REQ_PAUSE : SPOTIFY_REQ_PLAY);
+}
+
 static void handle_now_playing(unsigned now_ms)
 {
   const http_response_t *r = &response[SPOTIFY_RESP_API];
@@ -519,18 +594,7 @@ static void handle_now_playing(unsigned now_ms)
 
   (void)spotify_confirming(now_ms);
   if (r->status == 204 || r->body_len == 0) {
-    requested_playing = -1;
-    if (track_id[0] != '\0' || is_playing) {
-      debug_printf("Spotify: nothing playing\n");
-    }
-    track_id[0] = '\0';
-    is_playing = 0;
-    if (screen.title[0] != '\0') {
-      screen.title[0] = '\0';
-      screen.playing = 0;
-      screen_version++;
-    }
-    spotify_set_status(SCREEN_ICON_IDLE, "Nothing playing\nStart playing on any device");
+    show_nothing_playing();
     return;
   }
   if (r->body_truncated) {
@@ -542,6 +606,11 @@ static void handle_now_playing(unsigned now_ms)
   }
 
   const int item = json_get(js, json, n, 0, "item");
+  if (item < 0 || json[item].type != JSMN_OBJECT) {
+    show_nothing_playing();     // A device, but no item: for example after a stop
+    return;
+  }
+  read_player_state(js, n);
   int playing = json_bool(js, json, json_get(js, json, n, 0, "is_playing"));
   if (requested_playing >= 0) {
     if (playing == requested_playing) {

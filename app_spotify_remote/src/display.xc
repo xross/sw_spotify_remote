@@ -51,7 +51,9 @@ static int same_text(const screen_state_t &a, const screen_state_t &b)
 {
   return strcmp(a.title, b.title) == 0 && strcmp(a.artist, b.artist) == 0 &&
          strcmp(a.album, b.album) == 0 && strcmp(a.status, b.status) == 0 &&
-         a.status_icon == b.status_icon && a.duration_ms == b.duration_ms;
+         a.status_icon == b.status_icon && a.duration_ms == b.duration_ms &&
+         strcmp(a.device, b.device) == 0 && a.shuffle == b.shuffle && a.repeat == b.repeat &&
+         a.disallow == b.disallow;
 }
 
 void display(server interface display_if i_display, server interface wifi_signal_if i_signal,

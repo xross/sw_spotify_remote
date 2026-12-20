@@ -75,6 +75,39 @@ static int token_response(int status, const char *json)
   return spotify_token_result(100);
 }
 
+/* The device, shuffle, repeat and disallowed controls of the playback state */
+static void test_player_state(void)
+{
+  screen_state_t s;
+  spotify_init();
+  CHECK(api_response(SPOTIFY_REQ_NOW_PLAYING, 0, 200,
+                     "{\"device\":{\"name\":\"Kitchen speaker\",\"type\":\"Speaker\",\"volume_percent\":40},"
+                     "\"shuffle_state\":true,\"repeat_state\":\"track\",\"is_playing\":true,\"progress_ms\":1000,"
+                     "\"actions\":{\"disallows\":{\"skipping_prev\":true,\"pausing\":true,\"resuming\":false}},"
+                     "\"item\":{\"id\":\"ad\",\"name\":\"Advert\",\"duration_ms\":30000,\"artists\":[],"
+                     "\"album\":{\"name\":\"\",\"images\":[]}}}") == SPOTIFY_API_OK);
+  spotify_get_screen(&s, 0);
+  CHECK(strcmp(s.device, "Kitchen speaker") == 0 && s.shuffle && s.repeat == SCREEN_REPEAT_TRACK);
+  CHECK(s.disallow == (SCREEN_DISALLOW_PREVIOUS | SCREEN_DISALLOW_PAUSE));
+  CHECK(!spotify_allowed(SPOTIFY_REQ_PREVIOUS) && spotify_allowed(SPOTIFY_REQ_NEXT));
+  CHECK(!spotify_toggle_allowed());     // Playing, and pausing is not allowed
+
+  // No disallows object, repeat of the playlist
+  CHECK(api_response(SPOTIFY_REQ_NOW_PLAYING, 0, 200,
+                     "{\"device\":{\"name\":\"Phone\"},\"shuffle_state\":false,\"repeat_state\":\"context\","
+                     "\"is_playing\":false,\"progress_ms\":0,\"item\":{\"id\":\"t\",\"name\":\"T\",\"duration_ms\":1000,"
+                     "\"artists\":[{\"name\":\"A\"}],\"album\":{\"name\":\"B\",\"images\":[]}}}") == SPOTIFY_API_OK);
+  spotify_get_screen(&s, 0);
+  CHECK(strcmp(s.device, "Phone") == 0 && !s.shuffle && s.repeat == SCREEN_REPEAT_CONTEXT && s.disallow == 0);
+  CHECK(spotify_toggle_allowed() && spotify_allowed(SPOTIFY_REQ_PREVIOUS));
+
+  // A device with no item: nothing playing
+  CHECK(api_response(SPOTIFY_REQ_NOW_PLAYING, 0, 200,
+                     "{\"device\":{\"name\":\"Phone\"},\"is_playing\":false,\"item\":null}") == SPOTIFY_API_OK);
+  spotify_get_screen(&s, 0);
+  CHECK(s.title[0] == '\0' && s.status_icon == SCREEN_ICON_IDLE && strncmp(s.status, "Nothing playing", 15) == 0);
+}
+
 /* A stored token, a token replaced by Spotify, and a refused stored token */
 static void test_refresh_token(void)
 {
@@ -200,6 +233,7 @@ int main(void)
   test_play_pause();
   test_poll_delay();
   test_refresh_token();
+  test_player_state();
   printf("%s (%d failures)\n", fails ? "FAILED" : "all passed", fails);
   return fails != 0;
 }

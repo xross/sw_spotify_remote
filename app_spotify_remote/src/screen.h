@@ -13,6 +13,20 @@
 #include <xccompat.h>
 
 #define SCREEN_TEXT_MAX   (96)
+#define SCREEN_DEVICE_MAX (40)
+
+/* Repeat mode (screen_state_t.repeat) */
+#define SCREEN_REPEAT_OFF       (0)
+#define SCREEN_REPEAT_CONTEXT   (1)   // Repeat the album or playlist
+#define SCREEN_REPEAT_TRACK     (2)
+
+/* Controls that Spotify does not allow now (screen_state_t.disallow) */
+#define SCREEN_DISALLOW_PREVIOUS  (1u << 0)
+#define SCREEN_DISALLOW_NEXT      (1u << 1)
+#define SCREEN_DISALLOW_PAUSE     (1u << 2)
+#define SCREEN_DISALLOW_RESUME    (1u << 3)
+#define SCREEN_DISALLOW_SHUFFLE   (1u << 4)
+#define SCREEN_DISALLOW_REPEAT    (1u << 5)
 
 /* Icon of a status screen (screen_state_t.status_icon) */
 #define SCREEN_ICON_WIFI      (0)   // Connecting to WiFi: arcs light up in turn
@@ -31,6 +45,10 @@ typedef struct {
   unsigned progress_ms;
   unsigned duration_ms;
   unsigned art_seq;               // Album art (art.c) to show, 0 for none
+  char device[SCREEN_DEVICE_MAX]; // UTF-8 name of the device that plays, or empty
+  int shuffle;
+  int repeat;                     // SCREEN_REPEAT_
+  unsigned disallow;              // SCREEN_DISALLOW_ bits
   int wifi_bars;                  // WiFi signal, 0 to 4 bars, or -1 when not connected
   unsigned anim;                  // Animation frame, advanced by the display task
 } screen_state_t;

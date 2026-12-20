@@ -38,11 +38,14 @@ Features
 
 * Shows the album art, track or episode, artist, album, play state, progress and WiFi signal
   strength on an SPI LCD
-  (ILI9341 240 x 320, or ST7789 240 x 240), polled every 5 s on a kept-alive HTTPS connection,
+  (ILI9341 240 x 320, or ST7789 240 x 240), polled every 5 s (``GET /me/player``) on a kept-alive HTTPS connection,
   and more often after a button press or when a track is about to end
 * The background takes its colour from the album art. Shapes have smooth edges, and the
   equaliser and the status icons are animated. The screen is drawn in bands of 16 rows, with no
   frame buffer; only the rows that change are drawn again
+* Shows the device that plays, and the shuffle and repeat modes. Controls that Spotify does not
+  allow at the moment (for example skipping during an advert) are shown faint, and their buttons
+  do nothing
 * Button 0: play/pause. Button 1: next track; hold for 1 s: previous track
 * OAuth Authorization Code with PKCE: no client secret on the device, only a refresh token
 * Handles token expiry and rotation, 401, 429 (``Retry-After``) and dropped connections

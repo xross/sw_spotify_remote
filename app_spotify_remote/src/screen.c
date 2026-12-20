@@ -52,13 +52,15 @@
 #define NARROW_ART      96
 #define WIDE_MIN        300
 #define ART_RADIUS      8
-#define BAR_FROM_BOTTOM 51          // Middle of the progress bar, from the bottom
+#define BAR_FROM_BOTTOM 48          // Middle of the progress bar, from the bottom
 #define BAR_HEIGHT      4
+#define BAR_INSET       56          // Ends of the bar from the screen edges: room for the times
 #define KNOB_RADIUS     5.5f
-#define TIME_FROM_BOTTOM 41         // Top of the times
+#define TIME_FROM_BOTTOM 56         // Top of the times, at the ends of the bar
 #define BUTTON_FROM_BOTTOM 20       // Middle of the play button
 #define BUTTON_RADIUS   16.0f
 #define SKIP_OFFSET     50          // Previous and next icons, from the middle
+#define MODE_OFFSET     100         // Shuffle and repeat icons, from the middle, at most
 #define PROGRESS_FROM_BOTTOM 60     // First row of the progress rows
 #define ICON_Y          84          // Middle of the icon of a status screen
 #define ICON_HALF       42          // Rows above and below it that the icon can use
@@ -142,20 +144,22 @@ static int clip_rows(const band_t *b, int *y0, int *y1)
   return *y0 < *y1;
 }
 
-/* Square root by Newton steps on the reciprocal square root, which need
- * multiplication only. Relative error below 1e-6. */
-static float sqrt_mul(float x)
+/* Reciprocal square root by Newton steps, which need multiplication only.
+ * Relative error below 1e-6. x must be positive. */
+static float rsqrt_mul(float x)
 {
-  if (x <= 0.0f) {
-    return 0.0f;
-  }
   union { float f; uint32_t i; } u = {x};
   u.i = 0x5F3759DFu - (u.i >> 1);
   float y = u.f;
   for (int i = 0; i < 3; i++) {
     y = y * (1.5f - 0.5f * x * y * y);
   }
-  return x * y;
+  return y;
+}
+
+static float sqrt_mul(float x)
+{
+  return x <= 0.0f ? 0.0f : x * rsqrt_mul(x);
 }
 
 /* Coverage of a pixel by a shape, from the signed distance of its middle
@@ -222,10 +226,46 @@ static void rounded_rect(const band_t *b, float x0, float y0, float w, float h, 
   rounded_rect_hole(b, x0, y0, w, h, r, colour, a, 0, 0, 0);
 }
 
+/* Outline of a rounded rectangle: a line of width t along its edge */
+static void rounded_ring(const band_t *b, float x0, float y0, float w, float h, float r, float t,
+                         uint32_t colour, float a)
+{
+  int ya = (int)floorf(y0 - t), yb = (int)ceilf(y0 + h + t);
+  if (!clip_rows(b, &ya, &yb)) return;
+  for (int y = ya; y < yb; y++) {
+    for (int x = (int)floorf(x0 - t); x < (int)ceilf(x0 + w + t); x++) {
+      const float d = fabsf(rounded_rect_distance(x, y, x0, y0, w, h, r)) - t * 0.5f;
+      blend(b, x, y, colour, a * coverage(d));
+    }
+  }
+}
+
+/* Line from (x0, y0) to (x1, y1) with round ends, of radius r */
+static void segment(const band_t *b, float x0, float y0, float x1, float y1, float r,
+                    uint32_t colour, float a)
+{
+  const float dx = x1 - x0, dy = y1 - y0;
+  const float len2 = dx * dx + dy * dy;
+  const float rl = rsqrt_mul(len2);
+  const float inv_len2 = rl * rl;
+  int ya = (int)floorf((y0 < y1 ? y0 : y1) - r - 1), yb = (int)ceilf((y0 > y1 ? y0 : y1) + r + 1);
+  if (!clip_rows(b, &ya, &yb)) return;
+  const int xa = (int)floorf((x0 < x1 ? x0 : x1) - r - 1), xb = (int)ceilf((x0 > x1 ? x0 : x1) + r + 1);
+  for (int y = ya; y < yb; y++) {
+    for (int x = xa; x < xb; x++) {
+      const float px = x + 0.5f - x0, py = y + 0.5f - y0;
+      float t = (px * dx + py * dy) * inv_len2;
+      t = t < 0 ? 0 : (t > 1 ? 1 : t);
+      const float ex = px - t * dx, ey = py - t * dy;
+      blend(b, x, y, colour, a * coverage(sqrt_mul(ex * ex + ey * ey) - r));
+    }
+  }
+}
+
 /* Triangle pointing right (dir 1) or left (-1), with its point at x_tip;
  * slope is length / half_h */
 static void triangle(const band_t *b, float x_tip, float cy, float length, float half_h, float slope,
-                     int dir, uint32_t colour)
+                     int dir, uint32_t colour, float a)
 {
   int y0 = (int)floorf(cy - half_h), y1 = (int)ceilf(cy + half_h);
   if (!clip_rows(b, &y0, &y1)) return;
@@ -238,7 +278,7 @@ static void triangle(const band_t *b, float x_tip, float cy, float length, float
       const float to_edge = dir > 0 ? px - edge : edge - px;          // Positive beyond the slope
       const float to_base = dir > 0 ? x_base - px : px - x_base;      // Positive behind the base
       const float dist = (to_edge > to_base ? to_edge : to_base) * 0.85f;
-      blend(b, x, y, colour, coverage(dist) * (from_middle <= half_h ? 1.0f : 0.0f));
+      blend(b, x, y, colour, a * coverage(dist) * (from_middle <= half_h ? 1.0f : 0.0f));
     }
   }
 }
@@ -489,13 +529,23 @@ static void draw_signal(const band_t *b, int right, int bars)
 static void draw_header(const band_t *b, const screen_state_t *state)
 {
   int x = MARGIN;
-  const char *label = "SPOTIFY REMOTE";
+  char label[SCREEN_DEVICE_MAX + 16] = "SPOTIFY REMOTE";
   if (state->title[0] != '\0') {
     draw_equaliser(b, x, state->playing, state->anim);
     x += EQ_BARS * (EQ_W + EQ_GAP) + 6;
-    label = state->playing ? "NOW PLAYING" : "PAUSED";
+    if (state->device[0] == '\0') {
+      strcpy(label, state->playing ? "NOW PLAYING" : "PAUSED");
+    } else {
+      // The device, in capitals (ASCII letters only)
+      snprintf(label, sizeof(label), "%s%s", state->playing ? "" : "PAUSED \xC2\xB7 ", state->device);
+      for (char *p = label; *p; p++) {
+        if (*p >= 'a' && *p <= 'z') *p = (char)(*p - 'a' + 'A');
+      }
+    }
   }
-  draw_text(b, x, HEADER_TEXT_Y, &font_small, font_small.width + 1, label, NULL, 20, COLOUR_ARTIST);
+  const int pitch = font_small.width + 1;
+  const int room = (int)b->width - MARGIN - 4 * 5 - 8 - x;   // Up to the signal bars
+  draw_text(b, x, HEADER_TEXT_Y, &font_small, pitch, label, NULL, (unsigned)(room / pitch), COLOUR_ARTIST);
   draw_signal(b, (int)b->width - MARGIN, state->wifi_bars);
 }
 
@@ -665,17 +715,53 @@ static void draw_art(const band_t *b, int x, int y, unsigned size, unsigned seq)
   }
 }
 
-static void draw_skip(const band_t *b, float cx, float cy, int dir, uint32_t colour)
+static void draw_skip(const band_t *b, float cx, float cy, int dir, float a)
 {
   // Triangle and a bar: dir 1 is next, -1 is previous
-  triangle(b, cx + dir * 5.0f, cy, 11.0f, 7.5f, 11.0f / 7.5f, dir, colour);
-  rounded_rect(b, dir > 0 ? cx + 5.0f : cx - 7.5f, cy - 7.5f, 2.5f, 15.0f, 0.8f, colour, 1.0f);
+  triangle(b, cx + dir * 5.0f, cy, 11.0f, 7.5f, 11.0f / 7.5f, dir, COLOUR_ARTIST, a);
+  rounded_rect(b, dir > 0 ? cx + 5.0f : cx - 7.5f, cy - 7.5f, 2.5f, 15.0f, 0.8f, COLOUR_ARTIST, a);
+}
+
+/* Colour and opacity of a mode icon: green when on, faint when not allowed */
+static uint32_t mode_colour(int on, int allowed, float *a)
+{
+  *a = allowed ? 1.0f : 0.3f;
+  return on ? COLOUR_ACCENT : COLOUR_ARTIST;
+}
+
+static void draw_shuffle(const band_t *b, float cx, float cy, int on, int allowed)
+{
+  float a;
+  const uint32_t c = mode_colour(on, allowed, &a);
+  segment(b, cx - 8.0f, cy + 5.0f, cx + 3.5f, cy - 5.0f, 1.1f, c, a);
+  segment(b, cx - 8.0f, cy - 5.0f, cx + 3.5f, cy + 5.0f, 1.1f, c, a);
+  triangle(b, cx + 9.0f, cy - 5.0f, 5.5f, 3.5f, 5.5f / 3.5f, 1, c, a);
+  triangle(b, cx + 9.0f, cy + 5.0f, 5.5f, 3.5f, 5.5f / 3.5f, 1, c, a);
+  if (on) {
+    disc(b, cx, cy + 12.0f, 1.6f, c, a);
+  }
+}
+
+static void draw_repeat(const band_t *b, float cx, float cy, int mode, int allowed)
+{
+  float a;
+  const uint32_t c = mode_colour(mode != SCREEN_REPEAT_OFF, allowed, &a);
+  rounded_ring(b, cx - 8.0f, cy - 6.0f, 16.0f, 12.0f, 4.0f, 2.2f, c, a);
+  triangle(b, cx + 4.5f, cy - 6.0f, 5.0f, 3.5f, 5.0f / 3.5f, 1, c, a);
+  if (mode == SCREEN_REPEAT_TRACK) {
+    // A small 1 inside the loop
+    segment(b, cx + 0.5f, cy - 2.5f, cx + 0.5f, cy + 2.5f, 0.8f, c, a);
+    segment(b, cx - 1.0f, cy - 1.5f, cx + 0.5f, cy - 2.5f, 0.6f, c, a);
+  }
+  if (mode != SCREEN_REPEAT_OFF) {
+    disc(b, cx, cy + 12.0f, 1.6f, c, a);
+  }
 }
 
 static void draw_controls(const band_t *b, const screen_state_t *state, int w, int h)
 {
-  // Progress bar, with a knob at the position
-  const float bar_x = MARGIN + 2.0f, bar_w = (float)w - 2 * MARGIN - 4.0f;
+  // Progress bar, with a knob at the position, between the times
+  const float bar_x = (float)BAR_INSET, bar_w = (float)(w - 2 * BAR_INSET);
   const float bar_y = (float)(h - BAR_FROM_BOTTOM) - BAR_HEIGHT / 2.0f;
   float done = 0;
   if (state->duration_ms > 0) {
@@ -699,15 +785,22 @@ static void draw_controls(const band_t *b, const screen_state_t *state, int w, i
 
   // Previous, play/pause, next
   const float cx = w * 0.5f, cy = (float)(h - BUTTON_FROM_BOTTOM);
-  draw_skip(b, cx - SKIP_OFFSET, cy, -1, COLOUR_ARTIST);
-  draw_skip(b, cx + SKIP_OFFSET, cy, 1, COLOUR_ARTIST);
-  disc(b, cx, cy, BUTTON_RADIUS, COLOUR_ACCENT, 1.0f);
+  const unsigned no = state->disallow;
+  draw_skip(b, cx - SKIP_OFFSET, cy, -1, (no & SCREEN_DISALLOW_PREVIOUS) ? 0.3f : 1.0f);
+  draw_skip(b, cx + SKIP_OFFSET, cy, 1, (no & SCREEN_DISALLOW_NEXT) ? 0.3f : 1.0f);
+  const int toggle_allowed = !(no & (state->playing ? SCREEN_DISALLOW_PAUSE : SCREEN_DISALLOW_RESUME));
+  disc(b, cx, cy, BUTTON_RADIUS, toggle_allowed ? COLOUR_ACCENT : COLOUR_DIM, 1.0f);
   if (state->playing) {
     rounded_rect(b, cx - 6.0f, cy - 7.0f, 4.0f, 14.0f, 1.0f, COLOUR_ICON, 1.0f);
     rounded_rect(b, cx + 2.0f, cy - 7.0f, 4.0f, 14.0f, 1.0f, COLOUR_ICON, 1.0f);
   } else {
-    triangle(b, cx + 7.5f, cy, 13.0f, 7.5f, 13.0f / 7.5f, 1, COLOUR_ICON);
+    triangle(b, cx + 7.5f, cy, 13.0f, 7.5f, 13.0f / 7.5f, 1, COLOUR_ICON, 1.0f);
   }
+
+  // Shuffle and repeat, towards the edges
+  const float mode = (float)(w / 2 - 24 < MODE_OFFSET ? w / 2 - 24 : MODE_OFFSET);
+  draw_shuffle(b, cx - mode, cy, state->shuffle, !(no & SCREEN_DISALLOW_SHUFFLE));
+  draw_repeat(b, cx + mode, cy, state->repeat, !(no & SCREEN_DISALLOW_REPEAT));
 }
 
 void screen_progress_rows(unsigned height, unsigned *y0, unsigned *rows)

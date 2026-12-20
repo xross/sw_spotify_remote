@@ -148,16 +148,23 @@ void spotify_app(client tls_if i_tls, chanend c_buttons, client interface displa
         }
         break;
 
-      // Buttons
+      // Buttons. A button for a control that Spotify does not allow now
+      // (shown faint) is ignored
       case c_buttons :> int button:
         if (button == BUTTON_PLAY_PAUSE) {
-          pending_cmd = spotify_toggle_play(now_ms);
-        } else if (button == BUTTON_NEXT) {
-          pending_cmd = SPOTIFY_REQ_NEXT;
-          spotify_skip_pressed(now_ms);
-        } else if (button == BUTTON_PREVIOUS) {
-          pending_cmd = SPOTIFY_REQ_PREVIOUS;
-          spotify_skip_pressed(now_ms);
+          if (spotify_toggle_allowed()) {
+            pending_cmd = spotify_toggle_play(now_ms);
+          } else {
+            debug_printf("Spotify: play/pause is not allowed now\n");
+          }
+        } else if (button == BUTTON_NEXT || button == BUTTON_PREVIOUS) {
+          const int req = button == BUTTON_NEXT ? SPOTIFY_REQ_NEXT : SPOTIFY_REQ_PREVIOUS;
+          if (spotify_allowed(req)) {
+            pending_cmd = req;
+            spotify_skip_pressed(now_ms);
+          } else {
+            debug_printf("Spotify: %s is not allowed now\n", button == BUTTON_NEXT ? "next" : "previous");
+          }
         }
         break;
 

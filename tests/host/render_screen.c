@@ -74,7 +74,8 @@ int main(int argc, char *argv[])
   screen_state_t playing = {
     .title = "Shooting Shark", .artist = "Blue \xC3\x96yster Cult",
     .album = "The Revolution By Night", .playing = 1, .progress_ms = 124000, .duration_ms = 430000,
-    .art_seq = 1, .wifi_bars = 3,
+    .art_seq = 1, .wifi_bars = 3, .device = "Kitchen speaker", .shuffle = 1,
+    .repeat = SCREEN_REPEAT_CONTEXT,
   };
   screen_state_t paused_long = {
     .title = "Don\xE2\x80\x99t Fear the Reaper \xE2\x80\x93 Live at the Hammersmith Odeon, London, 1981 (Remastered)",
@@ -86,11 +87,21 @@ int main(int argc, char *argv[])
   screen_state_t readme = {
     .title = "Signals From Tile One", .artist = "The Ring Oscillators",
     .album = "Entropy Pool", .playing = 1, .progress_ms = 84000, .duration_ms = 231000,
-    .art_seq = 1, .wifi_bars = 3,
+    .art_seq = 1, .wifi_bars = 3, .device = "Living room", .shuffle = 1,
+  };
+  // An advert: skipping, shuffle and repeat not allowed, on a long device name
+  screen_state_t advert = {
+    .title = "Advertisement", .artist = "", .album = "", .playing = 1, .progress_ms = 9000,
+    .duration_ms = 30000, .wifi_bars = 4, .device = "Ross\xE2\x80\x99s MacBook Pro with a long name",
+    .repeat = SCREEN_REPEAT_TRACK,
+    .disallow = SCREEN_DISALLOW_PREVIOUS | SCREEN_DISALLOW_NEXT | SCREEN_DISALLOW_PAUSE |
+                SCREEN_DISALLOW_SHUFFLE | SCREEN_DISALLOW_REPEAT,
   };
   screen_state_t no_art = playing;
   no_art.art_seq = 0;
   no_art.playing = 0;
+  no_art.repeat = SCREEN_REPEAT_TRACK;
+  no_art.shuffle = 0;
   screen_state_t wifi = { .status = "Connecting to WiFi", .status_icon = SCREEN_ICON_WIFI,
                           .wifi_bars = -1, .anim = 2 };
   screen_state_t connecting = { .status = "Connecting to Spotify", .status_icon = SCREEN_ICON_SPOTIFY,
@@ -107,6 +118,7 @@ int main(int argc, char *argv[])
     fails += render(dir, "playing", &playing, w, h);
     fails += render(dir, "paused_long", &paused_long, w, h);
     fails += render(dir, "no_art", &no_art, w, h);
+    fails += render(dir, "advert", &advert, w, h);
     fails += render(dir, "wifi", &wifi, w, h);
     fails += render(dir, "connecting", &connecting, w, h);
     fails += render(dir, "idle", &idle, w, h);

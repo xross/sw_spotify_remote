@@ -24,6 +24,10 @@ sw_spotify_remote change log
     rounded art with a shadow, an animated equaliser, a progress bar with a
     position knob, play/pause, previous and next controls, and status screens
     with animated icons and a hint
+  * ADDED: The device that plays, the shuffle and repeat modes, and faint
+    controls when Spotify does not allow them, from GET /me/player in place
+    of GET /me/player/currently-playing. The buttons do nothing for a
+    control that is not allowed
   * CHANGED: Show a new track sooner: poll every 0.5 s after next/previous
     until the track changes, and just after a track should end; reuse the
     image server connection for album art

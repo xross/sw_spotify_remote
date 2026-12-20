@@ -70,6 +70,12 @@ unsigned spotify_retry_after(void);
  * to send (SPOTIFY_REQ_PLAY or SPOTIFY_REQ_PAUSE). */
 unsigned spotify_toggle_play(unsigned now_ms);
 
+/* Non-zero if Spotify allows the command req now (SPOTIFY_REQ_PLAY, _PAUSE,
+ * _NEXT or _PREVIOUS); spotify_toggle_allowed() for the play/pause button.
+ * For example, an advert can disallow skipping. */
+int spotify_allowed(unsigned req);
+int spotify_toggle_allowed(void);
+
 /* The display: the version changes whenever the screen state does */
 /* Text of a status screen: a headline, then optionally '\n' and a hint.
  * icon is a SCREEN_ICON_ value (screen.h). */
