@@ -50,13 +50,13 @@ sw_spotify_remote change log
 
     - lib_jpeg: Added dependency (f9d7629)
 
-    - lib_lcd: Added dependency (xross, feature/spi_lcd)
+    - lib_lcd: Added dependency (xross, develop)
 
     - lib_mbedtls: Added dependency (xross, main)
 
     - lib_tls: Added dependency (xross, main)
 
-    - lib_wifi: Added dependency (xross, feature/wf200_xk_evk_xu316)
+    - lib_wifi: Added dependency (xross, develop)
 
     - lib_xassert: Added dependency 4.3.2
 

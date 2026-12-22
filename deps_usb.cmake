@@ -5,7 +5,7 @@
 set(APP_DEPENDENT_MODULES   "xross/lib_tls(develop)"
                             "xross/lib_mbedtls(develop)"
                             "xross/lib_xtcp(fix/tcp-client-socket-arg)"
-                            "xross/lib_lcd(feature/spi_lcd)"
+                            "xross/lib_lcd(develop)"
                             "xmos/lib_jpeg(f9d762928353ea9fc1c053f8d74d3c81e03b7740)"
                             "lib_xud(4.0.1)"
                             "lib_logging(3.4.0)"
