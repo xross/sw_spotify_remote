@@ -27,6 +27,21 @@
 #define SCREEN_DISALLOW_RESUME    (1u << 3)
 #define SCREEN_DISALLOW_SHUFFLE   (1u << 4)
 #define SCREEN_DISALLOW_REPEAT    (1u << 5)
+#define SCREEN_DISALLOW_SEEK      (1u << 6)
+#define SCREEN_DISALLOW_REPEAT_TRACK (1u << 7)
+
+/* Playback controls shared by the screen and button task. */
+typedef enum {
+  CONTROL_NONE,
+  CONTROL_PLAY_PAUSE,
+  CONTROL_NEXT,
+  CONTROL_PREVIOUS,
+  CONTROL_SHUFFLE,
+  CONTROL_REPEAT,
+  CONTROL_SEEK,
+} control_t;
+
+#define SCREEN_SEEK_SCALE (1000)
 
 /* Icon of a status screen (screen_state_t.status_icon) */
 #define SCREEN_ICON_WIFI      (0)   // Connecting to WiFi: arcs light up in turn
@@ -56,6 +71,7 @@ typedef struct {
   int wifi_bars;                  // WiFi signal, 0 to 4 bars, -1 when not connected, or
                                   // SCREEN_SIGNAL_NONE
   unsigned anim;                  // Animation frame, advanced by the display task
+  unsigned cal_target;            // 0 for playback, or the calibration target (1 to 3)
 } screen_state_t;
 
 /** Period of the animation frames, in milliseconds. */
@@ -74,6 +90,11 @@ void screen_header_rows(REFERENCE_PARAM(unsigned, y0), REFERENCE_PARAM(unsigned,
 
 /** Size of the (square) album art for a screen width. */
 unsigned screen_art_size(unsigned width);
+
+/* Return the control at (x, y). For seek, position ranges from 0 to
+ * SCREEN_SEEK_SCALE along the progress bar. */
+control_t screen_control_at(unsigned width, unsigned height, unsigned x, unsigned y,
+                            REFERENCE_PARAM(unsigned, position));
 
 /** The rows that change from one animation frame to the next; rows is 0 if
  *  nothing is animated in this state. */

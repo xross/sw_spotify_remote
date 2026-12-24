@@ -357,9 +357,10 @@ unsigned spotify_token_request(uint8_t request[], unsigned max_len)
   return (n > 0 && (unsigned)n < max_len) ? (unsigned)n : 0;
 }
 
-unsigned spotify_api_request(unsigned req, uint8_t request[], unsigned max_len)
+unsigned spotify_api_request(unsigned req, unsigned argument, uint8_t request[], unsigned max_len)
 {
   const char *method = "GET";
+  char query[56];
   // The playback state: the item playing, and the device, shuffle, repeat and
   // the controls allowed
   const char *path = "/v1/me/player?market=from_token&additional_types=track,episode";
@@ -368,6 +369,20 @@ unsigned spotify_api_request(unsigned req, uint8_t request[], unsigned max_len)
     case SPOTIFY_REQ_PAUSE:    method = "PUT";  path = "/v1/me/player/pause"; break;
     case SPOTIFY_REQ_NEXT:     method = "POST"; path = "/v1/me/player/next"; break;
     case SPOTIFY_REQ_PREVIOUS: method = "POST"; path = "/v1/me/player/previous"; break;
+    case SPOTIFY_REQ_SHUFFLE:
+      method = "PUT"; path = query;
+      snprintf(query, sizeof(query), "/v1/me/player/shuffle?state=%s", argument ? "true" : "false");
+      break;
+    case SPOTIFY_REQ_REPEAT:
+      method = "PUT"; path = query;
+      snprintf(query, sizeof(query), "/v1/me/player/repeat?state=%s",
+               argument == SCREEN_REPEAT_TRACK ? "track" :
+               argument == SCREEN_REPEAT_CONTEXT ? "context" : "off");
+      break;
+    case SPOTIFY_REQ_SEEK:
+      method = "PUT"; path = query;
+      snprintf(query, sizeof(query), "/v1/me/player/seek?position_ms=%u", argument);
+      break;
     default: break;
   }
   const int has_body = (req != SPOTIFY_REQ_NOW_PLAYING);
@@ -560,6 +575,7 @@ static void read_player_state(const char *js, int n)
     {"skipping_prev", SCREEN_DISALLOW_PREVIOUS}, {"skipping_next", SCREEN_DISALLOW_NEXT},
     {"pausing", SCREEN_DISALLOW_PAUSE}, {"resuming", SCREEN_DISALLOW_RESUME},
     {"toggling_shuffle", SCREEN_DISALLOW_SHUFFLE}, {"toggling_repeat_context", SCREEN_DISALLOW_REPEAT},
+    {"toggling_repeat_track", SCREEN_DISALLOW_REPEAT_TRACK}, {"seeking", SCREEN_DISALLOW_SEEK},
   };
   const int disallows = json_get(js, json, n, json_get(js, json, n, 0, "actions"), "disallows");
   screen.disallow = 0;
@@ -578,6 +594,10 @@ int spotify_allowed(unsigned req)
     case SPOTIFY_REQ_PAUSE: return !(no & SCREEN_DISALLOW_PAUSE);
     case SPOTIFY_REQ_NEXT: return !(no & SCREEN_DISALLOW_NEXT);
     case SPOTIFY_REQ_PREVIOUS: return !(no & SCREEN_DISALLOW_PREVIOUS);
+    case SPOTIFY_REQ_SHUFFLE: return screen.title[0] != '\0' && !(no & SCREEN_DISALLOW_SHUFFLE);
+    case SPOTIFY_REQ_REPEAT: return screen.title[0] != '\0' && !(no & SCREEN_DISALLOW_REPEAT);
+    case SPOTIFY_REQ_SEEK: return screen.title[0] != '\0' && screen.duration_ms > 0 &&
+                                 !(no & SCREEN_DISALLOW_SEEK);
     default: return 1;
   }
 }
@@ -585,6 +605,48 @@ int spotify_allowed(unsigned req)
 int spotify_toggle_allowed(void)
 {
   return spotify_allowed(is_playing ? SPOTIFY_REQ_PAUSE : SPOTIFY_REQ_PLAY);
+}
+
+int spotify_prepare_control(control_t control, unsigned position, unsigned now_ms, unsigned *argument)
+{
+  *argument = 0;
+  switch (control) {
+    case CONTROL_PLAY_PAUSE:
+      if (spotify_toggle_allowed()) return spotify_toggle_play(now_ms);
+      break;
+    case CONTROL_NEXT:
+    case CONTROL_PREVIOUS: {
+      const unsigned req = control == CONTROL_NEXT ? SPOTIFY_REQ_NEXT : SPOTIFY_REQ_PREVIOUS;
+      if (spotify_allowed(req)) {
+        spotify_skip_pressed(now_ms);
+        return req;
+      }
+      break;
+    }
+    case CONTROL_SHUFFLE:
+      if (spotify_allowed(SPOTIFY_REQ_SHUFFLE)) {
+        *argument = !screen.shuffle;
+        return SPOTIFY_REQ_SHUFFLE;
+      }
+      break;
+    case CONTROL_REPEAT:
+      if (spotify_allowed(SPOTIFY_REQ_REPEAT)) {
+        *argument = (screen.repeat + 1) % (SCREEN_REPEAT_TRACK + 1);
+        if (*argument == SCREEN_REPEAT_TRACK && (screen.disallow & SCREEN_DISALLOW_REPEAT_TRACK)) {
+          *argument = SCREEN_REPEAT_OFF;
+        }
+        return SPOTIFY_REQ_REPEAT;
+      }
+      break;
+    case CONTROL_SEEK:
+      if (spotify_allowed(SPOTIFY_REQ_SEEK) && position <= SCREEN_SEEK_SCALE) {
+        *argument = (uint64_t)(screen.duration_ms - 1) * position / SCREEN_SEEK_SCALE;
+        return SPOTIFY_REQ_SEEK;
+      }
+      break;
+    default: break;
+  }
+  return -1;
 }
 
 static void handle_now_playing(unsigned now_ms)
@@ -784,7 +846,7 @@ const uint8_t *spotify_art_jpeg(unsigned *len, unsigned *seq)
   return jpeg_len > 0 ? (const uint8_t *)art_body : NULL;
 }
 
-int spotify_api_result(unsigned req, unsigned now_ms)
+int spotify_api_result(unsigned req, unsigned argument, unsigned now_ms)
 {
   const http_response_t *r = &response[SPOTIFY_RESP_API];
   retry_after_s = 0;
@@ -836,6 +898,22 @@ int spotify_api_result(unsigned req, unsigned now_ms)
       debug_printf(">>> %s\n", req == SPOTIFY_REQ_NEXT ? "next" : "previous");
       skip_pending = 1;
       skip_at_ms = now_ms;
+      break;
+    case SPOTIFY_REQ_SHUFFLE:
+      screen.shuffle = argument != 0;
+      screen_version++;
+      debug_printf(">>> shuffle %s\n", screen.shuffle ? "on" : "off");
+      break;
+    case SPOTIFY_REQ_REPEAT:
+      screen.repeat = (int)argument;
+      screen_version++;
+      debug_printf(">>> repeat mode %d\n", screen.repeat);
+      break;
+    case SPOTIFY_REQ_SEEK:
+      screen.progress_ms = argument;
+      screen_at_ms = now_ms;
+      screen_version++;
+      debug_printf(">>> seek to %u ms\n", argument);
       break;
     default: break;
   }

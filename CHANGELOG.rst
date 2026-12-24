@@ -37,6 +37,7 @@ sw_spotify_remote change log
     image server connection for album art
   * ADDED: Host tests of the HTTP parser and play/pause logic, and renders of
     the screen layouts (tests/host)
+  * ADDED: Touch calibration and playback controls in both applications
 
   * Changes to dependencies:
 

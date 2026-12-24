@@ -16,18 +16,30 @@
 // Combinable, so that the USB version can run it on one thread with
 // token_store()
 [[combinable]]
-void buttons(in port p_buttons, chanend c_buttons)
+void buttons(in port p_buttons, server interface button_if i_buttons)
 {
   timer tmr;
   unsigned t;
   unsigned last = 0x3;    // Both released
   unsigned held = 0;      // Samples button 1 has been held
   int long_press = 0;
+  control_t play = CONTROL_NONE, skip = CONTROL_NONE;
 
   tmr :> t;
   t += SAMPLE_TICKS;
   while (1) {
     select {
+      case i_buttons.get() -> control_t control:
+        if (play != CONTROL_NONE) {
+          control = play;
+          play = CONTROL_NONE;
+          if (skip != CONTROL_NONE) i_buttons.ready();
+        } else {
+          control = skip;
+          skip = CONTROL_NONE;
+        }
+        break;
+
       case tmr when timerafter(t) :> void:
         unsigned now;
         t += SAMPLE_TICKS;
@@ -36,18 +48,21 @@ void buttons(in port p_buttons, chanend c_buttons)
 
         // Button 0 pressed
         if ((last & 1) && !(now & 1)) {
-          c_buttons <: BUTTON_PLAY_PAUSE;
+          play = CONTROL_PLAY_PAUSE;
+          i_buttons.ready();
         }
 
         // Button 1: count while held; previous once held long enough
         if (!(now & 2)) {
           if (++held == HOLD_SAMPLES) {
             long_press = 1;
-            c_buttons <: BUTTON_PREVIOUS;
+            skip = CONTROL_PREVIOUS;
+            i_buttons.ready();
           }
         } else {
           if (!(last & 2) && !long_press) {
-            c_buttons <: BUTTON_NEXT;
+            skip = CONTROL_NEXT;
+            i_buttons.ready();
           }
           held = 0;
           long_press = 0;

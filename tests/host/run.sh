@@ -24,6 +24,12 @@ cc -std=c99 -Wall -Wextra -Werror -I"$here/stubs" -I"$src" \
    -o "$out/test_token_store" "$here/test_token_store.c" "$src/token_store.c" "$src/crc32.c"
 "$out/test_token_store"
 
+# Check calibration, the separate flash sector and the touch targets
+cc -std=c99 -Wall -Wextra -Werror -I"$here/stubs" -I"$src" \
+   -o "$out/test_touch" "$here/test_touch.c" "$src/touch.c" "$src/crc32.c" \
+   "$src/screen.c" "$src/fonts.c" "$here/stubs/art_stub.c" -lm
+"$out/test_touch"
+
 # Render the screen layouts as PPM images in $out, checking that redrawing
 # only the progress rows matches a full redraw
 cc -std=c99 -Wall -Wextra -Werror -I"$here/stubs" -I"$src" \

@@ -22,6 +22,9 @@
 #define SPOTIFY_REQ_PAUSE        2
 #define SPOTIFY_REQ_NEXT         3
 #define SPOTIFY_REQ_PREVIOUS     4
+#define SPOTIFY_REQ_SHUFFLE      5
+#define SPOTIFY_REQ_REPEAT       6
+#define SPOTIFY_REQ_SEEK         7
 
 /* Results of spotify_token_result() */
 #define SPOTIFY_TOKEN_OK         0
@@ -62,9 +65,13 @@ unsigned spotify_get_refresh_token(char token[], unsigned max);
 int spotify_refresh_token_changed(void);
 
 /* API. Times are in milliseconds from any starting point. */
-unsigned spotify_api_request(unsigned req, uint8_t request[], unsigned max_len);
-int spotify_api_result(unsigned req, unsigned now_ms);
+unsigned spotify_api_request(unsigned req, unsigned argument, uint8_t request[], unsigned max_len);
+int spotify_api_result(unsigned req, unsigned argument, unsigned now_ms);
 unsigned spotify_retry_after(void);
+
+/* Resolve a control against the current player state. Returns -1 if disabled. */
+int spotify_prepare_control(control_t control, unsigned position, unsigned now_ms,
+                             REFERENCE_PARAM(unsigned, argument));
 
 /* Play/pause button: flips the playing state shown and returns the request
  * to send (SPOTIFY_REQ_PLAY or SPOTIFY_REQ_PAUSE). */

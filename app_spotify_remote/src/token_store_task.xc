@@ -12,7 +12,8 @@
 #include "token_store.h"
 
 [[combinable]]
-void token_store(server interface token_store_if i_store)
+void token_store(server interface token_store_if i_store,
+                  server interface touch_store_if ?i_touch_store)
 {
   char token[TOKEN_STORE_MAX_LEN + 1];
 
@@ -36,6 +37,16 @@ void token_store(server interface token_store_if i_store)
           memcpy(token, src, len);
           result = token_store_save(origin, token, len);
         }
+        break;
+
+      case !isnull(i_touch_store) => i_touch_store.load(touch_calibration_t &cal) -> int result:
+        touch_calibration_t stored;
+        result = touch_calibration_load(stored);
+        if (result == 0) cal = stored;
+        break;
+
+      case !isnull(i_touch_store) => i_touch_store.save(touch_calibration_t cal) -> int result:
+        result = touch_calibration_save(cal);
         break;
     }
   }

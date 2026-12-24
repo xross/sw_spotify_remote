@@ -61,7 +61,7 @@ static int api_response(unsigned req, unsigned now_ms, int status, const char *j
            status, (unsigned)strlen(json), json);
   spotify_response_start(SPOTIFY_RESP_API);
   CHECK(spotify_response_feed(SPOTIFY_RESP_API, (const uint8_t *)response, strlen(response)) == HTTP_COMPLETE);
-  return spotify_api_result(req, now_ms);
+  return spotify_api_result(req, 0, now_ms);
 }
 
 /* Give the token parser a complete response */
@@ -227,6 +227,30 @@ static void test_poll_delay(void)
   CHECK(spotify_poll_delay(t + 5000) == 5000);
 }
 
+static void test_touch_commands(void)
+{
+  uint8_t request[256];
+  unsigned argument;
+  spotify_init();
+  CHECK(spotify_prepare_control(CONTROL_SEEK, 500, 0, &argument) < 0);
+  CHECK(api_response(SPOTIFY_REQ_NOW_PLAYING, 0, 200, now_playing(1)) == SPOTIFY_API_OK);
+
+  CHECK(spotify_prepare_control(CONTROL_SHUFFLE, 0, 0, &argument) == SPOTIFY_REQ_SHUFFLE);
+  CHECK(argument == 1);
+  CHECK(spotify_api_request(SPOTIFY_REQ_SHUFFLE, argument, request, sizeof(request)) > 0);
+  CHECK(strstr((char *)request, "PUT /v1/me/player/shuffle?state=true ") != NULL);
+
+  CHECK(spotify_prepare_control(CONTROL_REPEAT, 0, 0, &argument) == SPOTIFY_REQ_REPEAT);
+  CHECK(argument == SCREEN_REPEAT_CONTEXT);
+  CHECK(spotify_api_request(SPOTIFY_REQ_REPEAT, argument, request, sizeof(request)) > 0);
+  CHECK(strstr((char *)request, "PUT /v1/me/player/repeat?state=context ") != NULL);
+
+  CHECK(spotify_prepare_control(CONTROL_SEEK, 1000, 0, &argument) == SPOTIFY_REQ_SEEK);
+  CHECK(argument == 429999);
+  CHECK(spotify_api_request(SPOTIFY_REQ_SEEK, argument, request, sizeof(request)) > 0);
+  CHECK(strstr((char *)request, "PUT /v1/me/player/seek?position_ms=429999 ") != NULL);
+}
+
 int main(void)
 {
   test_http_response();
@@ -234,6 +258,7 @@ int main(void)
   test_poll_delay();
   test_refresh_token();
   test_player_state();
+  test_touch_commands();
   printf("%s (%d failures)\n", fails ? "FAILED" : "all passed", fails);
   return fails != 0;
 }

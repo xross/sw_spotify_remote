@@ -24,6 +24,12 @@ endforeach()
 if(NOT DEFINED SPOTIFY_DISPLAY)
     set(SPOTIFY_DISPLAY ILI9341)
 endif()
+option(SPOTIFY_TOUCH "Enable the SPI touch controller" ON)
+if(SPOTIFY_TOUCH)
+    set(display_spi_khz 25000)
+else()
+    set(display_spi_khz 50000)
+endif()
 
 set(APP_INCLUDES            src
                             ../third_party/jsmn)
@@ -33,7 +39,8 @@ set(APP_COMPILER_FLAGS      -O2
                             -report
                             -lquadflash
                             -DSPOTIFY_DISPLAY_${SPOTIFY_DISPLAY}=1
-                            -DDISPLAY_SPI_KHZ=50000
+                            -DSPOTIFY_TOUCH=$<BOOL:${SPOTIFY_TOUCH}>
+                            -DDISPLAY_SPI_KHZ=${display_spi_khz}
                             -DMBEDTLS_XCORE_HEAP_SIZE=122880
                             -DDEBUG_PRINT_ENABLE_APP=1
                             -DDEBUG_PRINT_ENABLE_LIB_TLS=1

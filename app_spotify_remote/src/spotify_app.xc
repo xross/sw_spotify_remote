@@ -7,7 +7,7 @@
  * Gets an access token from the refresh token, then polls the currently
  * playing item every 5 s (every 0.5 s while confirming a command, and just
  * after the current track should end) on a kept-alive connection to the Web
- * API, and sends play/pause/next/previous commands from the buttons. When
+ * API, and sends playback commands from the screen or buttons. When
  * the album art changes, it downloads the image for the display.
  *
  * The refresh token is kept in flash by token_store(): it is loaded when the
@@ -74,7 +74,7 @@ static void save_refresh_token(client interface token_store_if i_store)
   }
 }
 
-void spotify_app(client tls_if i_tls, chanend c_buttons, client interface display_if i_display,
+void spotify_app(client tls_if i_tls, client interface button_if i_buttons, client interface display_if i_display,
                  client interface token_store_if i_store)
 {
   timer tmr;
@@ -90,7 +90,9 @@ void spotify_app(client tls_if i_tls, chanend c_buttons, client interface displa
   int32_t api_conn = -1;
   conn_state_t api_state = CONN_DOWN;
   int api_request = NO_REQUEST;  // Request in progress
-  int pending_cmd = NO_REQUEST;  // Command from the buttons waiting to be sent
+  unsigned api_argument = 0;
+  int pending_cmd = NO_REQUEST;  // Playback command waiting to be sent
+  unsigned pending_argument = 0;
   int retried_unauthorized = 0;
   unsigned next_poll_ms = 0;
   unsigned api_retry_ms = 0;
@@ -137,6 +139,8 @@ void spotify_app(client tls_if i_tls, chanend c_buttons, client interface displa
       shown_version = version;
     }
 
+    control_t control = CONTROL_NONE;
+    unsigned position = 0;
     select {
       // Tick
       case tmr when timerafter(tick_time + TICK_MS * XS1_TIMER_KHZ) :> tick_time:
@@ -152,24 +156,12 @@ void spotify_app(client tls_if i_tls, chanend c_buttons, client interface displa
         }
         break;
 
-      // Buttons. A button for a control that Spotify does not allow now
-      // (shown faint) is ignored
-      case c_buttons :> int button:
-        if (button == BUTTON_PLAY_PAUSE) {
-          if (spotify_toggle_allowed()) {
-            pending_cmd = spotify_toggle_play(now_ms);
-          } else {
-            debug_printf("Spotify: play/pause is not allowed now\n");
-          }
-        } else if (button == BUTTON_NEXT || button == BUTTON_PREVIOUS) {
-          const int req = button == BUTTON_NEXT ? SPOTIFY_REQ_NEXT : SPOTIFY_REQ_PREVIOUS;
-          if (spotify_allowed(req)) {
-            pending_cmd = req;
-            spotify_skip_pressed(now_ms);
-          } else {
-            debug_printf("Spotify: %s is not allowed now\n", button == BUTTON_NEXT ? "next" : "previous");
-          }
-        }
+      case i_buttons.ready():
+        control = i_buttons.get();
+        break;
+
+      case i_display.touch_ready():
+        control = i_display.get_touch(position);
         break;
 
       // TLS events
@@ -282,12 +274,13 @@ void spotify_app(client tls_if i_tls, chanend c_buttons, client interface displa
                 api_state = CONN_DOWN;
               }
               if (result == HTTP_COMPLETE_RESPONSE) {
-                const int r = spotify_api_result(req, now_ms);
+                const int r = spotify_api_result(req, api_argument, now_ms);
                 if (r == SPOTIFY_API_UNAUTHORIZED && !retried_unauthorized) {
                   // Refresh the token and retry the request once
                   retried_unauthorized = 1;
-                  if (req != SPOTIFY_REQ_NOW_PLAYING) {
+                  if (req != SPOTIFY_REQ_NOW_PLAYING && pending_cmd == NO_REQUEST) {
                     pending_cmd = req;
+                    pending_argument = api_argument;
                   }
                 } else if (r == SPOTIFY_API_RETRY) {
                   api_retry_ms = now_ms + spotify_retry_after() * 1000;
@@ -296,7 +289,7 @@ void spotify_app(client tls_if i_tls, chanend c_buttons, client interface displa
                 }
                 if (req != SPOTIFY_REQ_NOW_PLAYING && r == SPOTIFY_API_OK) {
                   // Show the effect of the command soon
-                  next_poll_ms = now_ms + spotify_poll_delay(now_ms);
+                  next_poll_ms = now_ms + (req >= SPOTIFY_REQ_SHUFFLE ? 500 : spotify_poll_delay(now_ms));
                 }
               } else {
                 debug_printf("Spotify: bad response, reconnecting\n");
@@ -319,6 +312,17 @@ void spotify_app(client tls_if i_tls, chanend c_buttons, client interface displa
           }
         }
         break;
+    }
+
+    if (control != CONTROL_NONE) {
+      unsigned argument;
+      const int req = spotify_prepare_control(control, position, now_ms, argument);
+      if (req != NO_REQUEST) {
+        pending_cmd = req;
+        pending_argument = argument;
+      } else {
+        debug_printf("Spotify: control is not allowed now\n");
+      }
     }
 
     /*
@@ -400,17 +404,20 @@ void spotify_app(client tls_if i_tls, chanend c_buttons, client interface displa
         }
       } else if (api_state == CONN_IDLE) {
         int req;
+        unsigned argument = 0;
         if (pending_cmd != NO_REQUEST) {
           req = pending_cmd;
+          argument = pending_argument;
           pending_cmd = NO_REQUEST;
         } else {
           req = SPOTIFY_REQ_NOW_PLAYING;
           next_poll_ms = now_ms + spotify_poll_delay(now_ms);
         }
-        const unsigned len = spotify_api_request(req, request, sizeof(request));
+        const unsigned len = spotify_api_request(req, argument, request, sizeof(request));
         spotify_response_start(SPOTIFY_RESP_API);
         if (i_tls.send(api_conn, request, len) == len) {
           api_request = req;
+          api_argument = argument;
           api_state = CONN_BUSY;
         } else {
           debug_printf("Spotify: send failed, reconnecting\n");

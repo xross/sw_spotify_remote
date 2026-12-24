@@ -15,10 +15,12 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "art.h"
 #include "fonts.h"
 #include "screen.h"
+#include "touch.h"
 
 #define RGB(r, g, b)    ((uint32_t)(((r) << 16) | ((g) << 8) | (b)))
 #define RGB565(c)       ((uint16_t)((((c) >> 8) & 0xF800) | (((c) >> 5) & 0x07E0) | (((c) & 0xFF) >> 3)))
@@ -813,11 +815,12 @@ static void draw_controls(const band_t *b, const screen_state_t *state, int w, i
     // In 1/16 pixels, with integer division
     done = (float)(unsigned)((unsigned long long)p * (unsigned)(bar_w * 16) / state->duration_ms) * (1.0f / 16);
   }
-  rounded_rect(b, bar_x, bar_y, bar_w, BAR_HEIGHT, BAR_HEIGHT / 2.0f, COLOUR_WHITE, 0.25f);
+  const float seek_alpha = (state->disallow & SCREEN_DISALLOW_SEEK) ? 0.3f : 1.0f;
+  rounded_rect(b, bar_x, bar_y, bar_w, BAR_HEIGHT, BAR_HEIGHT / 2.0f, COLOUR_WHITE, 0.25f * seek_alpha);
   if (done >= 1.0f) {
-    rounded_rect(b, bar_x, bar_y, done, BAR_HEIGHT, BAR_HEIGHT / 2.0f, COLOUR_ACCENT, 1.0f);
+    rounded_rect(b, bar_x, bar_y, done, BAR_HEIGHT, BAR_HEIGHT / 2.0f, COLOUR_ACCENT, seek_alpha);
   }
-  disc(b, bar_x + done, (float)(h - BAR_FROM_BOTTOM), KNOB_RADIUS, COLOUR_WHITE, 1.0f);
+  disc(b, bar_x + done, (float)(h - BAR_FROM_BOTTOM), KNOB_RADIUS, COLOUR_WHITE, seek_alpha);
 
   // Times
   char pos[12], dur[12];
@@ -845,6 +848,41 @@ static void draw_controls(const band_t *b, const screen_state_t *state, int w, i
   const float mode = (float)(w / 2 - 24 < MODE_OFFSET ? w / 2 - 24 : MODE_OFFSET);
   draw_shuffle(b, cx - mode, cy, state->shuffle, !(no & SCREEN_DISALLOW_SHUFFLE));
   draw_repeat(b, cx + mode, cy, state->repeat, !(no & SCREEN_DISALLOW_REPEAT));
+}
+
+control_t screen_control_at(unsigned width, unsigned height, unsigned x, unsigned y, unsigned *position)
+{
+  if (width <= 2 * BAR_INSET || height <= PROGRESS_FROM_BOTTOM ||
+      x >= width || y >= height) return CONTROL_NONE;
+
+  const int w = (int)width, h = (int)height;
+  const int px = (int)x, py = (int)y;
+  if (abs(py - (h - BAR_FROM_BOTTOM)) <= 10 && px >= BAR_INSET && px <= w - BAR_INSET) {
+    *position = (x - BAR_INSET) * SCREEN_SEEK_SCALE / (width - 2 * BAR_INSET);
+    return CONTROL_SEEK;
+  }
+  if (abs(py - (h - BUTTON_FROM_BOTTOM)) > 18) return CONTROL_NONE;
+
+  const int mode = w / 2 - 24 < MODE_OFFSET ? w / 2 - 24 : MODE_OFFSET;
+  const int centers[] = {-mode, -SKIP_OFFSET, 0, SKIP_OFFSET, mode};
+  const control_t controls[] = {CONTROL_SHUFFLE, CONTROL_PREVIOUS, CONTROL_PLAY_PAUSE,
+                                CONTROL_NEXT, CONTROL_REPEAT};
+  for (unsigned i = 0; i < sizeof(controls) / sizeof(controls[0]); i++) {
+    if (abs(px - (w / 2 + centers[i])) <= 22) return controls[i];
+  }
+  return CONTROL_NONE;
+}
+
+static void draw_calibration(const band_t *b, unsigned target, int w, int h)
+{
+  const int x = target == 2 ? w - 1 - TOUCH_INSET : TOUCH_INSET;
+  const int y = target == 3 ? h - 1 - TOUCH_INSET : TOUCH_INSET;
+  const char label[] = "Touch the cross";
+  background(b, h, TINT_CONNECTING);
+  draw_text(b, (w - (int)(sizeof(label) - 1) * font_small.width) / 2,
+            h / 2, &font_small, font_small.width, label, NULL, sizeof(label) - 1, COLOUR_WHITE);
+  segment(b, x - 10, y, x + 10, y, 1.5f, COLOUR_WHITE, 1.0f);
+  segment(b, x, y - 10, x, y + 10, 1.5f, COLOUR_WHITE, 1.0f);
 }
 
 void screen_progress_rows(unsigned height, unsigned *y0, unsigned *rows)
@@ -883,6 +921,11 @@ void screen_render(const screen_state_t *state, unsigned width, unsigned height,
 {
   const band_t b = {band, width, (int)y0, (int)rows};
   const int w = (int)width, h = (int)height;
+
+  if (state->cal_target != 0) {
+    draw_calibration(&b, state->cal_target, w, h);
+    return;
+  }
 
   uint32_t tint;
   if (state->title[0] != '\0') {

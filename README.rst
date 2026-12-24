@@ -18,8 +18,8 @@ Summary
 
 A small Spotify remote running on an XCORE device. It connects to WiFi, talks to the
 `Spotify Web API <https://developer.spotify.com/documentation/web-api>`_ over TLS, shows what is
-playing, and controls playback from the buttons of the XK-EVK-XU316. Spotify keeps playing on
-whichever device is active (phone, computer, speaker); this is a remote control.
+playing, and controls playback from the buttons of the XK-EVK-XU316 or the touch screen.
+Spotify keeps playing on whichever device is active (phone, computer, speaker).
 
 .. figure:: doc/images/now_playing.png
    :alt: The now-playing screen on a 320 x 240 ILI9341 and a 240 x 240 ST7789 display
@@ -39,14 +39,16 @@ Features
 * Shows the album art, track or episode, artist, album, play state, progress and WiFi signal
   strength on an SPI LCD
   (ILI9341 240 x 320, or ST7789 240 x 240), polled every 5 s (``GET /me/player``) on a kept-alive HTTPS connection,
-  and more often after a button press or when a track is about to end
+  and more often after a playback command or when a track is about to end
 * The background takes its colour from the album art. Shapes have smooth edges, and the
   equaliser and the status icons are animated. The screen is drawn in bands of 16 rows, with no
   frame buffer; only the rows that change are drawn again
 * Shows the device that plays, and the shuffle and repeat modes. Controls that Spotify does not
-  allow at the moment (for example skipping during an advert) are shown faint, and their buttons
-  do nothing
+  allow at the moment (for example skipping during an advert) are shown faint and do not respond
+  to buttons or touch
 * Button 0: play/pause. Button 1: next track; hold for 1 s: previous track
+* Touch the playback controls to play, pause, skip, shuffle or repeat. Touch
+  the progress bar to seek.
 * OAuth Authorization Code with PKCE: no client secret on the device, only a refresh token
 * Handles token expiry and rotation, 401, 429 (``Retry-After``) and dropped connections
 * Runs from flash with no host. The refresh token is kept in flash, so a token that Spotify
@@ -168,12 +170,43 @@ Quick start
 
      python3 ../lib_wifi/tools/wf200_flash_image.py --xe app_spotify_remote/bin/app_spotify_remote.xe
 
-   To run a new build without writing the flash, with the firmware already in the flash, and to
-   see the log::
+   To run a new build from RAM and see the log, use the WF200 firmware already in flash::
 
      xrun --xscope app_spotify_remote/bin/app_spotify_remote.xe
 
-#. Start playing on any Spotify device, then use the buttons.
+#. Start playing on any Spotify device, then use the buttons or touch screen.
+
+************
+Touch screen
+************
+
+Both versions support an XPT2046-compatible touch controller. Connect it to
+the LCD SPI bus as follows:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Touch pin
+     - XK-EVK-XU316 connection
+   * - ``T_CLK``
+     - J10 pin 2, shared with LCD SCK
+   * - ``T_DIN``
+     - J10 pin 15, shared with LCD SDI (MOSI)
+   * - ``T_CS``
+     - J10 pin 5 (X1D03)
+   * - ``T_DO``
+     - J16 pin 2 (X1D39)
+   * - ``T_IRQ``
+     - J16 pin 3 (X1D40)
+
+Leave the LCD's ``SDO`` disconnected. With touch enabled, the LCD clock is
+25 MHz. For a display without touch, configure with ``-DSPOTIFY_TOUCH=OFF``.
+
+On first use, tap anywhere, then tap and release each of the three crosses
+as it appears. The apps use the same calibration for the same panel size.
+They store it at data-partition offset ``0x82000``, after the two token sectors.
+To repeat calibration, hold the screen for at least two seconds, then release.
+The physical buttons also work when the touch screen is not calibrated.
 
 ***********
 USB version
